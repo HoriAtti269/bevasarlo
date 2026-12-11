@@ -1,6 +1,6 @@
 // Családi bevásárló – fő program
 import {
-  auth, db, belepes, kilepes, EMU, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc,
+  auth, db, belepes, kilepes, atiranyitasEredmeny, EMU, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc,
   deleteDoc, onSnapshot, query, where, writeBatch, serverTimestamp, increment
 } from './fb.js';
 import {
@@ -124,6 +124,13 @@ function listaLeiratkozik() {
   A.listaLeiratkozok = [];
   A.megnyitottId = null;
 }
+
+// Telepített appban átirányítással lépünk be: visszatéréskor itt derül ki, sikerült-e
+const belepesVolt = sessionStorage.getItem('belepesFolyamatban');
+sessionStorage.removeItem('belepesFolyamatban');
+atiranyitasEredmeny().then(r => {
+  if (belepesVolt && !r && !auth.currentUser) uzenet('A belépés nem fejeződött be. Próbáld újra.');
+}).catch(err => uzenet(hibaSzoveg(err)));
 
 onAuthStateChanged(auth, (user) => {
   mindLeiratkozik();

@@ -279,6 +279,47 @@ await t('újranyitás', async () => {
   await lathato(admin, '#gyors');
 });
 
+// Telepített (főképernyős) app: felugró ablak helyett átirányítással lép be
+await t('telepített app: átirányításos Google-belépés', async () => {
+  const ctx = await bongeszo.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx.route('https://www.gstatic.com/firebasejs/**', async (r) => {
+    const fajl = r.request().url().split('/').pop();
+    r.fulfill({ status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: await readFile(join(FB_HELYI, fajl)) });
+  });
+  await ctx.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
+  const p = await ctx.newPage();
+  let felugro = false, gapiTiltva = false;
+  p.on('requestfailed', r => { if (r.url().includes('apis.google.com')) gapiTiltva = true; });
+  ctx.on('page', () => { felugro = true; });
+  p.on('pageerror', e => hibak.push('telepitett: ' + e.message));
+  await p.goto('http://localhost:5055/index.html?emu=1');
+  await p.click('[data-akcio=belepes]');
+  await p.waitForURL(/127\.0\.0\.1:9099\/emulator\/auth\/handler/, { timeout: 8000 });
+  elvar(felugro, false, 'nem nyílt felugró ablak');
+  await p.click('text=Add new account');
+  await p.fill('#email-input', 'anna@pelda.hu');
+  await p.fill('#display-name-input', 'Anna');
+  await p.click('#sign-in');
+  await p.waitForURL(/localhost:5055\/index\.html/, { timeout: 8000 });
+  await p.screenshot({ path: KEPEK + '/telepitett-visszaterve.png' });
+  // A belépés utolsó lépéséhez a Firebase az apis.google.com-ról tölt segédkódot. Ha a tesztgép ezt nem éri el,
+  // a végső ellenőrzés itt nem futtatható (valódi telefonon elérhető) – ezt kiírjuk, nem hallgatjuk el.
+  await p.waitForFunction(() => !document.body.innerText.includes('Betöltés…') || document.body.innerText.includes('auth/'), null, { timeout: 10000 }).catch(() => {});
+  await p.waitForTimeout(1500);
+  const torzs = await p.locator('body').innerText();
+  if (gapiTiltva && torzs.includes('auth/internal-error')) {
+    console.log('      MEGJEGYZÉS: apis.google.com nem érhető el a tesztgépről – a végső belépés itt nem ellenőrizhető');
+  } else {
+    // Anna fehérlistás: a belépés után a főoldal jön, nem a „Nincs hozzáférésed” oldal
+    await lathato(p, '[data-akcio=menu]');
+    elvar(torzs.includes('Nincs hozzáférésed'), false, 'van hozzáférése');
+    await p.click('.fejlec [data-akcio=menu]');
+    await lathato(p, '.oldalsav >> text=Heti nagybevásárlás'); // Annával megosztott lista látszik
+  }
+  await p.screenshot({ path: KEPEK + '/telepitett-belepes.png' });
+  await ctx.close();
+});
+
 console.log('\nOldalhibák: ' + (hibak.length ? '\n  ' + hibak.join('\n  ') : 'nincs'));
 console.log(`\n${ok} sikeres, ${hibas} hibás`);
 await bongeszo.close(); szerver.close();

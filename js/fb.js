@@ -1,7 +1,7 @@
 // Firebase indítása: belépés (Auth) + adatbázis (Firestore, offline gyorsítótárral)
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js';
 import {
-  getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged,
+  getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged,
   connectAuthEmulator, signInWithCredential
 } from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js';
 import {
@@ -27,11 +27,21 @@ if (EMU) {
     JSON.stringify({ sub: 'teszt-' + email, email, email_verified: true, name: nev })));
 }
 
+// Főképernyőhöz adott (telepített) appként fut? iPhone-on itt a felugró ablak nem működik.
+export const TELEPITETT = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
 export function belepes() {
   const p = new GoogleAuthProvider();
   p.setCustomParameters({ prompt: 'select_account' });
+  if (TELEPITETT) {
+    // Telepített app: átirányításos belépés (a segédoldal a saját domainünkön van: horiatti269.github.io/__/auth/)
+    sessionStorage.setItem('belepesFolyamatban', '1');
+    return signInWithRedirect(auth, p);
+  }
   return signInWithPopup(auth, p);
 }
+// Átirányításos belépés után visszatérve: eredmény (null, ha nem átirányításból jöttünk)
+export const atiranyitasEredmeny = () => getRedirectResult(auth);
 export const kilepes = () => signOut(auth);
 
 export {
