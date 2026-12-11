@@ -1,0 +1,141 @@
+rules_version = '2';
+
+// Családi bevásárló – jogosultsági szabályok
+// Ezeket a Firebase szerver ellenőrzi, az app nem tudja megkerülni.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- Alapok ----
+    function bent() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function en() { return request.auth.token.email.lower(); }
+    function feherlistan() {
+      return bent() && exists(/databases/$(database)/documents/engedelyezett/$(en()));
+    }
+    function admin() {
+      return feherlistan()
+        && get(/databases/$(database)/documents/engedelyezett/$(en())).data.admin == true;
+    }
+    function szoveg(v, max) { return v is string && v.size() <= max; }
+    function nemUres(v, max) { return szoveg(v, max) && v.size() > 0; }
+
+    // ---- Fehérlista: ki léphet be (csak az admin kezeli) ----
+    match /engedelyezett/{em} {
+      allow read: if feherlistan() || (bent() && em == en());
+      allow create, update: if admin()
+        && em == em.lower()
+        && request.resource.data.keys().hasOnly(['nev', 'admin', 'felvetteAt'])
+        && nemUres(request.resource.data.nev, 80)
+        && request.resource.data.admin is bool
+        && (em != en() || request.resource.data.admin == true); // magát nem fokozhatja le
+      allow delete: if admin() && em != en();
+    }
+
+    // ---- Közös családi kategóriák: felvenni bárki, módosítani/törölni csak az admin ----
+    function kategoriaOk(d) {
+      return d.keys().hasOnly(['nev', 'sorrend', 'letrehozta', 'letrehoztaNev', 'letrehozvaAt'])
+        && nemUres(d.nev, 60)
+        && d.sorrend is number
+        && szoveg(d.letrehoztaNev, 80);
+    }
+    match /kategoriak/{id} {
+      allow read: if feherlistan();
+      allow create: if feherlistan() && kategoriaOk(request.resource.data)
+        && request.resource.data.letrehozta == en();
+      allow update: if admin() && kategoriaOk(request.resource.data)
+        && request.resource.data.letrehozta == resource.data.letrehozta;
+      allow delete: if admin();
+    }
+
+    // ---- Saját előzmények (gyakori tételek, áruházak, alkalmak): csak a sajátját látja ----
+    match /felhasznalok/{em}/javaslatok/{jid} {
+      allow read, delete: if feherlistan() && em == en();
+      allow create, update: if feherlistan() && em == en()
+        && request.resource.data.keys().hasOnly(['tipus', 'ertek', 'db', 'utoljaraAt', 'egyseg', 'kategoriaId', 'aruhaz'])
+        && request.resource.data.tipus in ['tetel', 'aruhaz', 'alkalom', 'egyseg']
+        && nemUres(request.resource.data.ertek, 200)
+        && request.resource.data.db is number;
+    }
+
+    // ---- Listák ----
+    function listaOk(d) {
+      return d.keys().hasOnly(['nev', 'tulajdonos', 'tulajdonosNev', 'tagok', 'tagEmailek', 'lezart',
+                               'arKapcsolo', 'osszevonas', 'hasznaltKategoriak', 'sajatKategoriak',
+                               'letrehozvaAt', 'modositvaAt'])
+        && nemUres(d.nev, 100)
+        && d.tagok is map && d.tagEmailek is list
+        && d.tagEmailek.size() <= 30
+        && d.tagEmailek.size() == d.tagok.size()
+        && d.tagEmailek.hasOnly(d.tagok.keys())
+        && d.tagok[d.tulajdonos] == 'tulajdonos'
+        && d.lezart is bool && d.arKapcsolo is bool && d.osszevonas is bool
+        && d.hasznaltKategoriak is list && d.hasznaltKategoriak.size() <= 200
+        && d.sajatKategoriak is list && d.sajatKategoriak.size() <= 50;
+    }
+
+    match /listak/{lid} {
+      // A meg nem osztott lista mindenki más elől rejtett – az admin elől is.
+      allow read: if feherlistan() && en() in resource.data.tagEmailek;
+      allow create: if feherlistan() && listaOk(request.resource.data)
+        && request.resource.data.tulajdonos == en()
+        && request.resource.data.lezart == false;
+      // Csak a tulajdonos módosít; lezárt listán csak az újranyitás megengedett
+      allow update: if feherlistan() && resource.data.tulajdonos == en()
+        && listaOk(request.resource.data)
+        && request.resource.data.tulajdonos == resource.data.tulajdonos
+        && (resource.data.lezart == false
+            || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lezart', 'modositvaAt']));
+      allow delete: if feherlistan() && resource.data.tulajdonos == en();
+
+      function lista() { return get(/databases/$(database)/documents/listak/$(lid)).data; }
+      function olvashat() { return feherlistan() && en() in lista().tagEmailek; }
+      function irhat() {
+        let l = lista();
+        return feherlistan() && en() in l.tagEmailek
+          && l.tagok[en()] in ['tulajdonos', 'szerkeszto']
+          && l.lezart == false;
+      }
+      function tulajdonosa() { return feherlistan() && lista().tulajdonos == en(); }
+
+      function tetelOk(d) {
+        return d.keys().hasOnly(['nev', 'nevKulcs', 'mennyiseg', 'egyseg', 'kategoriaId', 'aruhaz', 'alkalom',
+                                 'link', 'megjegyzes', 'ar', 'belyegkep', 'vanKep', 'megveve', 'megvetteEmail',
+                                 'megvetteNev', 'megvetteAt', 'felvetteEmail', 'felvetteNev', 'felvetteAt', 'modositvaAt'])
+          && nemUres(d.nev, 200) && szoveg(d.nevKulcs, 200)
+          && (d.mennyiseg == null || d.mennyiseg is number)
+          && szoveg(d.egyseg, 30) && szoveg(d.kategoriaId, 100) && szoveg(d.aruhaz, 100)
+          && szoveg(d.alkalom, 100) && szoveg(d.link, 2000) && szoveg(d.megjegyzes, 1000)
+          && (d.ar == null || d.ar is number)
+          && szoveg(d.belyegkep, 60000)
+          && d.vanKep is bool && d.megveve is bool;
+      }
+
+      match /tetelek/{tid} {
+        allow read: if olvashat();
+        allow create: if irhat() && tetelOk(request.resource.data)
+          && request.resource.data.felvetteEmail == en()
+          && request.resource.data.felvetteAt == request.time;
+        allow update: if irhat() && tetelOk(request.resource.data)
+          && request.resource.data.felvetteEmail == resource.data.felvetteEmail
+          && request.resource.data.felvetteAt == resource.data.felvetteAt
+          // megvettnek csak a saját nevén jelölhet
+          && (request.resource.data.megveve == resource.data.megveve
+              || request.resource.data.megveve == false
+              || request.resource.data.megvetteEmail == en());
+        allow delete: if irhat() || tulajdonosa();
+      }
+
+      // Nagy kép külön dokumentumban, hogy a lista betöltésekor ne jöjjön le minden kép
+      match /kepek/{tid} {
+        allow read: if olvashat();
+        allow create, update: if irhat()
+          && request.resource.data.keys().hasOnly(['adat'])
+          && szoveg(request.resource.data.adat, 900000);
+        allow delete: if irhat() || tulajdonosa();
+      }
+    }
+  }
+}

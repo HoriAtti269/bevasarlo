@@ -1,0 +1,285 @@
+// Teljes app-próba böngészőben, Firebase emulátorral (Playwright)
+// Indítás: npm run teszt:app   (a projekt gyökeréből)
+import { chromium } from 'playwright';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { join, extname } from 'node:path';
+import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { doc, setDoc } from 'firebase/firestore';
+
+const GYOKER = new URL('..', import.meta.url).pathname;
+const FB_HELYI = join(GYOKER, 'node_modules/firebase');
+const KEPEK = process.env.KEPEK || '/tmp/e2e';
+const TIPUS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+
+// Egyszerű helyi webszerver
+const szerver = createServer(async (req, res) => {
+  const ut = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  try {
+    const f = await readFile(join(GYOKER, ut.endsWith('/') ? ut + 'index.html' : ut));
+    res.writeHead(200, { 'content-type': TIPUS[extname(ut)] || 'application/octet-stream' }); res.end(f);
+  } catch { res.writeHead(404); res.end(); }
+}).listen(5055);
+
+// Fehérlista feltöltése (mint az admin első kézi lépése a konzolban)
+const env = await initializeTestEnvironment({ projectId: 'csaladi-bevasarlo', firestore: { host: '127.0.0.1', port: 8080 } });
+await env.withSecurityRulesDisabled(async (c) => {
+  const d = c.firestore();
+  await setDoc(doc(d, 'engedelyezett', 'admin@pelda.hu'), { nev: 'Admin', admin: true });
+  await setDoc(doc(d, 'engedelyezett', 'anna@pelda.hu'), { nev: 'Anna', admin: false });
+});
+// Az emulátor itt a valódi firestore.rules szabályokkal fut
+await env.cleanup();
+
+const bongeszo = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+let ok = 0, hibas = 0;
+const hibak = [];
+const oldalak = [];
+async function t(nev, fn) {
+  try { await fn(); ok++; console.log('OK    ' + nev); }
+  catch (e) { hibas++; console.log('HIBA  ' + nev + '\n      ' + e.message.split('\n')[0]);
+    for (const p of oldalak) { const u = await p.locator('#uzenet').innerText().catch(() => ''); if (u) console.log('      üzenet: ' + u); } }
+}
+async function oldal(email, nev, meret = { width: 1280, height: 860 }) {
+  const ctx = await bongeszo.newContext({ viewport: meret, acceptDownloads: true });
+  // A Firebase könyvtárakat helyből szolgáljuk ki (a tesztgépről a gstatic nem érhető el)
+  await ctx.route('https://www.gstatic.com/firebasejs/**', async (r) => {
+    const fajl = r.request().url().split('/').pop();
+    r.fulfill({ status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: await readFile(join(FB_HELYI, fajl)) });
+  });
+  const p = await ctx.newPage();
+  oldalak.push(p);
+  p.on('pageerror', e => hibak.push(email + ': ' + e.message));
+  p.on('console', m => { if (m.type() === 'warning' && m.text().includes('Írási hiba')) console.log('      [' + email + '] ' + m.text()); if (m.type() === 'error' && !/PERMISSION_DENIED|permission/i.test(m.text())) hibak.push(email + ' console: ' + m.text()); });
+  p.on('dialog', d => d.accept(p.__valasz || undefined));
+  await p.goto('http://localhost:5055/index.html?emu=1');
+  if (email) { await p.waitForFunction(() => window.__tesztBelepes); await p.evaluate(([e, n]) => window.__tesztBelepes(e, n), [email, nev]); }
+  return p;
+}
+const lathato = (p, s) => p.locator(s).first().waitFor({ state: 'visible', timeout: 8000 });
+const szoveg = async (p, s) => (await p.locator(s).first().innerText()).replace(/\s+/g, ' ').trim();
+function elvar(a, b, m) { if (a !== b) throw new Error(`${m}: várt „${b}”, kapott „${a}”`); }
+function tartalmaz(a, b, m) { if (!String(a).includes(b)) throw new Error(`${m}: „${b}” nincs benne ebben: „${a}”`); }
+
+// ---------------------------------------------------------------------------
+const kulso = await oldal(null);
+await t('belépő oldal látszik', () => lathato(kulso, 'text=Belépés Google fiókkal'));
+
+const idegen = await oldal('idegen@pelda.hu', 'Idegen');
+await t('idegen: "Nincs hozzáférésed"', () => lathato(idegen, 'text=Nincs hozzáférésed'));
+
+const admin = await oldal('admin@pelda.hu', 'Admin');
+await t('admin belép, üdvözlő oldal', () => lathato(admin, 'text=Szia, Admin!'));
+await t('admin: új lista létrehozása', async () => {
+  await admin.click('.oldalsav >> text=Új lista');
+  await admin.fill('dialog [name=nev]', 'Heti nagybevásárlás');
+  await admin.click('dialog >> text=Létrehozás');
+  await lathato(admin, 'h1:has-text("Heti nagybevásárlás")');
+});
+await t('üres lista: nincs előre megírt javaslat', async () => {
+  await admin.click('#gyors'); await admin.fill('#gyors', 'p');
+  elvar(await admin.locator('.javaslat').count(), 0, 'javaslatok száma');
+  await admin.fill('#gyors', '');
+});
+await t('gyors felvétel: Kenyér', async () => {
+  await admin.fill('#gyors', 'Kenyér'); await admin.press('#gyors', 'Enter');
+  await lathato(admin, '.tetel .nev:has-text("Kenyér")');
+});
+await t('új közös kategória a szerkesztőből + részletes tétel', async () => {
+  await admin.click('[data-akcio=uj-tetel]');
+  await admin.fill('dialog [name=nev]', 'Paradicsom');
+  await admin.fill('dialog [name=mennyiseg]', '1');
+  await admin.fill('dialog [name=egyseg]', 'kg');
+  admin.__valasz = 'Zöldség, gyümölcs';
+  await admin.selectOption('dialog [name=kategoriaId]', '__uj');
+  await admin.waitForTimeout(300);
+  await admin.fill('dialog [name=aruhaz]', 'Piac');
+  await admin.fill('dialog [name=alkalom]', 'Karácsony');
+  await admin.fill('dialog [name=megjegyzes]', 'a koktélból');
+  await admin.click('dialog >> text=Mentés');
+  await lathato(admin, 'h2.csoport-cim:has-text("Zöldség, gyümölcs")');
+});
+await t('második Paradicsom: korábbi adatok kitöltődnek (egység, kategória, áruház)', async () => {
+  await admin.click('[data-akcio=uj-tetel]');
+  await admin.fill('dialog [name=nev]', 'paradicsom ');
+  await admin.locator('dialog [name=nev]').dispatchEvent('change');
+  elvar(await admin.inputValue('dialog [name=egyseg]'), 'kg', 'egység');
+  elvar(await admin.inputValue('dialog [name=aruhaz]'), 'Piac', 'áruház');
+  await admin.fill('dialog [name=mennyiseg]', '2,5');
+  await admin.click('dialog >> text=Mentés');
+});
+await t('harmadik Paradicsom db-ban, alkalom: Vasárnapi ebéd', async () => {
+  await admin.click('[data-akcio=uj-tetel]');
+  await admin.fill('dialog [name=nev]', 'PARADICSOM');
+  await admin.fill('dialog [name=mennyiseg]', '3');
+  await admin.fill('dialog [name=egyseg]', 'db');
+  await admin.fill('dialog [name=alkalom]', 'Vasárnapi ebéd');
+  await admin.click('dialog >> text=Mentés');
+  await admin.waitForTimeout(300);
+  elvar(await admin.locator('.tetel .nev:text-is("Paradicsom"), .tetel .nev:text-is("paradicsom"), .tetel .nev:text-is("PARADICSOM")').count(), 3, 'paradicsom sorok összevonás nélkül');
+});
+await t('"kifli krumpli" nem vonódik össze a "krumpli"-val', async () => {
+  for (const n of ['krumpli', 'kifli krumpli']) { await admin.fill('#gyors', n); await admin.press('#gyors', 'Enter'); await admin.waitForTimeout(150); }
+});
+await t('beállítás: összevonás + ár bekapcsolása', async () => {
+  await admin.click('[data-akcio=beallitasok]');
+  await admin.check('dialog [name=osszevonas]');
+  await admin.check('dialog [name=arKapcsolo]');
+  await admin.click('dialog >> text=Mentés');
+  await lathato(admin, '.tetel.csoport .nev:has-text("×3")');
+});
+await t('összevont sor: 3,5 kg + 3 db', async () => {
+  tartalmaz(await szoveg(admin, '.tetel.csoport .reszlet'), '3,5 kg + 3 db', 'összeg');
+  elvar(await admin.locator('.tetel.csoport').count(), 1, 'csak egy összevont csoport (krumpli külön)');
+});
+await t('összevont sor lenyitása: 3 altétel', async () => {
+  await admin.click('.tetel.csoport [data-akcio=nyit]');
+  await lathato(admin, '.csoport-tagok .tetel');
+  elvar(await admin.locator('.csoport-tagok .tetel').count(), 3, 'altételek');
+});
+await t('szűrés alkalomra: Karácsony', async () => {
+  await admin.selectOption('[data-szuro=alkalom]', 'karácsony');
+  await admin.waitForTimeout(200);
+  tartalmaz(await szoveg(admin, '.ful.aktiv'), '1', 'megveendő darab');
+  await admin.click('text=Szűrők törlése');
+});
+await t('pipálás: Kenyér megvéve → Megvett fül', async () => {
+  await admin.locator('.tetel:has(.nev:text-is("Kenyér")) .pipa').check();
+  await admin.click('[data-ful=megvett]');
+  await lathato(admin, '.tetel.megveve .nev:has-text("Kenyér")');
+  tartalmaz(await szoveg(admin, '.tetel.megveve .reszlet'), 'Megvette: Admin', 'ki vette');
+  await admin.click('[data-ful=megveendo]');
+});
+await t('ár megadása + összesítő', async () => {
+  await admin.click('.tetel-test:has(.nev:text-is("krumpli"))');
+  await admin.fill('dialog [name=ar]', '1290');
+  await admin.click('dialog >> text=Mentés');
+  await admin.waitForTimeout(300);
+  tartalmaz((await szoveg(admin, '.osszesito')).replace(/\s/g, ' '), 'Megveendő: 1290 Ft', 'összesítő');
+});
+await t('kép feltöltése: tömörítés + bélyegkép + nagy kép', async () => {
+  await admin.click('.tetel-test:has(.nev:text-is("Kenyér"))').catch(() => {});
+  if (!await admin.locator('dialog').count()) { await admin.click('[data-ful=osszes]'); await admin.click('.tetel-test:has(.nev:text-is("Kenyér"))'); }
+  await admin.setInputFiles('dialog [name=kep]', '/tmp/teszt-kep.jpg');
+  await lathato(admin, 'dialog .kep-elonezet img');
+  await admin.click('dialog >> text=Mentés');
+  await lathato(admin, '.belyeg img');
+  await admin.click('.belyeg');
+  await admin.waitForFunction(() => { const i = document.querySelector('dialog .nagy-kep'); return i && i.naturalWidth === 800; }, null, { timeout: 8000 });
+  await admin.click('dialog >> text=Bezárás');
+  await admin.click('[data-ful=megveendo]');
+});
+await t('gyakori tétel: gépeléskor felajánlja, egy kattintással visszateszi', async () => {
+  await admin.fill('#gyors', 'ken');
+  await admin.locator('#gyors').dispatchEvent('input');
+  await lathato(admin, '.javaslat:has-text("Kenyér")');
+  await admin.click('.javaslat:has-text("Kenyér")');
+  await admin.waitForTimeout(300);
+  elvar(await admin.locator('.tetel:not(.megveve) .nev:text-is("Kenyér")').count(), 1, 'Kenyér újra megveendő');
+});
+await admin.screenshot({ path: KEPEK + '/asztali-lista.png', fullPage: true });
+
+await t('bolt-mód: áruház szerint csoportosít', async () => {
+  await admin.click('[data-akcio=bolt-mod]');
+  await lathato(admin, 'h2.bolt-cim:has-text("Piac")');
+  await lathato(admin, 'h2.bolt-cim:has-text("Áruház nélkül")');
+  await admin.locator('.bolt-tetel:has-text("krumpli") .pipa').first().check();
+  await admin.waitForTimeout(300);
+  await lathato(admin, '.bolt-tetel.megveve:has-text("krumpli")'); // pipálva is látszik, áthúzva
+  await admin.screenshot({ path: KEPEK + '/asztali-boltmod.png' });
+  await admin.click('text=Kilépés');
+});
+
+await t('megosztás Annával szerkesztőként', async () => {
+  await admin.click('[data-akcio=beallitasok]');
+  await admin.selectOption('dialog [data-uj-tag]', 'anna@pelda.hu');
+  await admin.click('dialog [data-tag-hozzaad]');
+  await admin.click('dialog >> text=Mentés');
+  await admin.waitForTimeout(400);
+});
+
+const anna = await oldal('anna@pelda.hu', 'Anna', { width: 390, height: 844 });
+await t('Anna (mobil) látja a megosztott listát', async () => {
+  await lathato(anna, '[data-akcio=menu]');
+  await anna.click('.fejlec [data-akcio=menu]');
+  await anna.click('.oldalsav >> text=Heti nagybevásárlás');
+  await lathato(anna, 'h1:has-text("Heti nagybevásárlás")');
+  tartalmaz(await szoveg(anna, '.lista-fej .halvany'), 'Szerkesztő', 'szerep');
+});
+await t('Anna felvesz egy tételt, az admin azonnal látja', async () => {
+  await anna.fill('#gyors', 'Tej'); await anna.press('#gyors', 'Enter');
+  await lathato(admin, '.tetel .nev:text-is("Tej")');
+});
+await t('Anna előzményei nem látszanak az adminnál ("Tej" javaslat nincs)', async () => {
+  await admin.fill('#gyors', 'te'); await admin.locator('#gyors').dispatchEvent('input');
+  elvar(await admin.locator('.javaslat:has-text("Tej")').count(), 0, 'Tej javaslat'); await admin.fill('#gyors', '');
+});
+await t('mobilon nincs vízszintes kilógás', async () => {
+  const r = await anna.evaluate(() => { const r = []; document.querySelectorAll('body *').forEach(e => { const b = e.getBoundingClientRect(); if (b.right > innerWidth + 1) r.push(e.tagName + '.' + e.className + ' ' + Math.round(b.right)); }); return [document.documentElement.scrollWidth, document.querySelector('.tartalom').offsetWidth, document.querySelector('.szurok').scrollWidth, r.slice(0, 8)]; });
+  if (r[0] > 391) throw new Error('szélesség ' + JSON.stringify(r));
+});
+await anna.screenshot({ path: KEPEK + '/mobil-lista.png', fullPage: true });
+await t('Anna saját, meg nem osztott listája', async () => {
+  await anna.click('.fejlec [data-akcio=menu]');
+  await anna.click('.oldalsav >> text=Új lista');
+  await anna.fill('dialog [name=nev]', 'Ajándékok');
+  await anna.click('dialog >> text=Létrehozás');
+  await lathato(anna, 'h1:has-text("Ajándékok")');
+  await anna.fill('#gyors', 'Titkos ajándék'); await anna.press('#gyors', 'Enter');
+  await anna.waitForTimeout(500);
+});
+await t('az admin NEM látja Anna ajándéklistáját', async () => {
+  elvar(await admin.locator('.oldalsav >> text=Ajándékok').count(), 0, 'Ajándékok az admin oldalsávjában');
+});
+await t('mobil szerkesztő ablak', async () => {
+  await anna.click('[data-akcio=uj-tetel]');
+  await lathato(anna, 'dialog [name=nev]');
+  await anna.screenshot({ path: KEPEK + '/mobil-szerkeszto.png' });
+  await anna.click('dialog >> text=Mégse');
+});
+
+await t('admin oldal: fehérlista felvétel', async () => {
+  await admin.click('.oldalsav >> text=Admin');
+  await admin.fill('[name=nev]', 'Bence'); await admin.fill('[name=email]', 'Bence@Pelda.hu');
+  await admin.click('form[data-akcio=feher-felvesz] button');
+  await lathato(admin, 'td:text-is("bence@pelda.hu")');
+});
+await t('admin oldal: kategória lent/fent, export', async () => {
+  await lathato(admin, '.kat-lista li:has-text("Zöldség, gyümölcs")');
+  const [dl] = await Promise.all([admin.waitForEvent('download'), admin.click('text=Export JSON')]);
+  const json = JSON.parse(await readFile(await dl.path(), 'utf8'));
+  elvar(json.listak.length, 1, 'exportált listák (csak a látható)');
+  elvar(json.listak[0].tetelek.length >= 7, true, 'exportált tételek');
+});
+await admin.screenshot({ path: KEPEK + '/asztali-admin.png', fullPage: true });
+
+await t('lezárás: nagy kép törlődik, csak olvasható', async () => {
+  await admin.click('.oldalsav >> text=Heti nagybevásárlás');
+  await admin.click('[data-akcio=beallitasok]');
+  await admin.click('dialog [data-lezar]');
+  await lathato(admin, 'text=Lezárva · csak olvasható').catch(() => { throw new Error('nincs Lezárva felirat'); });
+  elvar(await admin.locator('#gyors').count(), 0, 'gyors felvétel eltűnt');
+  elvar(await admin.locator('.pipa:not([disabled])').count(), 0, 'pipák tiltva');
+  await lathato(admin, '.oldalsav .cimke:has-text("Archív")').catch(() => { throw new Error('nincs Archív csoport'); });
+  await admin.click('[data-ful=osszes]');
+  await lathato(admin, '.belyeg img').catch(() => { throw new Error('nincs bélyegkép'); }); // bélyegkép megmaradt
+  await admin.click('.belyeg');
+  await lathato(admin, 'text=Lezárt lista: csak a kis kép maradt meg.');
+  await admin.click('dialog >> text=Bezárás');
+});
+await t('Anna sem szerkesztheti a lezárt listát', async () => {
+  await anna.click('.fejlec [data-akcio=menu]');
+  await anna.click('.oldalsav >> text=Heti nagybevásárlás');
+  await lathato(anna, 'text=Lezárva · csak olvasható');
+  elvar(await anna.locator('#gyors').count(), 0, 'Annánál nincs gyors felvétel');
+});
+await t('újranyitás', async () => {
+  await admin.click('[data-akcio=beallitasok]');
+  await admin.click('dialog [data-ujranyit]');
+  await lathato(admin, '#gyors');
+});
+
+console.log('\nOldalhibák: ' + (hibak.length ? '\n  ' + hibak.join('\n  ') : 'nincs'));
+console.log(`\n${ok} sikeres, ${hibas} hibás`);
+await bongeszo.close(); szerver.close();
+process.exit(hibas || hibak.length ? 1 : 0);
