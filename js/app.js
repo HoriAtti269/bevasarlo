@@ -8,6 +8,7 @@ import {
   hasonlit, biztonsagosLink
 } from './seged.js';
 import { tomorit } from './kepek.js';
+import { SUGO, FEJEZETEK } from './sugo.js';
 
 // ---------------------------------------------------------------------------
 // Állapot
@@ -18,7 +19,7 @@ const A = {
   admin: false,
   listak: [], kategoriak: [], feherlista: [], javaslatok: [],
   listaId: null, lista: null, tetelek: [],
-  oldal: 'lista',               // 'lista' | 'admin'
+  oldal: 'lista',               // 'lista' | 'admin' | 'sugo'
   ful: 'megveendo',             // 'megveendo' | 'megvett' | 'osszes'
   szuro: { kat: '', aruhaz: '', alkalom: '' },
   rendezes: 'kategoria',        // 'kategoria' | 'nev' | 'aruhaz' | 'datum'
@@ -220,6 +221,8 @@ function utvonal() {
   const [r, id] = h.split('/');
   if (r === 'admin' && A.admin) {
     A.oldal = 'admin';
+  } else if (r === 'sugo') {
+    A.oldal = 'sugo';
   } else if (r === 'l' && id) {
     A.oldal = 'lista';
     if (A.listak.find(l => l.id === id)) listaMegnyit(id);
@@ -267,6 +270,7 @@ function belepesOldal() {
     <h1>Bevásárló</h1>
     <p>Családi bevásárlólista</p>
     <button class="gomb fo nagy" data-akcio="belepes">${ikon('google')} Belépés Google fiókkal</button>
+    <button class="gomb kicsi" data-sugo="belepes,telepites">? Súgó</button>
   </div></div>`;
 }
 function nincsJogOldal() {
@@ -275,6 +279,7 @@ function nincsJogOldal() {
     <h1>Nincs hozzáférésed</h1>
     <p>A <b>${esc(A.email)}</b> fiók nincs rajta a család engedélyezett listáján. Kérd meg az admint, hogy vegyen fel.</p>
     <button class="gomb" data-akcio="kilepes">Kijelentkezés / másik fiók</button>
+    <button class="gomb kicsi" data-sugo="nincsjog">? Súgó</button>
   </div></div>`;
 }
 
@@ -284,14 +289,15 @@ function keret() {
   <header class="fejlec">
     <button class="ikon-gomb csak-mobil" data-akcio="menu" aria-label="Listák">${ikon('menu')}</button>
     <a class="marka" href="#/">${logo(26)}<span>Bevásárló</span></a>
-    ${offline ? '<span class="offline">Offline</span>' : ''}
+    ${offline ? `<span class="offline">Offline</span>${sugoGomb('offline', 'vilagos')}` : ''}
     <span class="ter"></span>
     <span class="fej-nev csak-asztal">${esc(A.nev)}</span>
+    <a class="ikon-gomb sugo-fej" href="#/sugo" aria-label="Súgó" title="Súgó">?</a>
   </header>
   <div class="test">
     <aside class="oldalsav ${A.menuNyitva ? 'nyitva' : ''}">${oldalsav()}</aside>
     ${A.menuNyitva ? '<div class="takaro csak-mobil" data-akcio="menu"></div>' : ''}
-    <main class="tartalom">${A.oldal === 'admin' ? adminOldal() : (A.listaId ? listaOldal() : udvozlo())}</main>
+    <main class="tartalom">${A.oldal === 'admin' ? adminOldal() : A.oldal === 'sugo' ? sugoOldal() : (A.listaId ? listaOldal() : udvozlo())}</main>
   </div>`;
 }
 
@@ -302,12 +308,13 @@ function oldalsav() {
   const sor = (l) => `<a href="#/l/${esc(l.id)}" class="lista-link ${l.id === A.listaId && A.oldal === 'lista' ? 'aktiv' : ''}">
       <span>${esc(l.nev)}</span>${Object.keys(l.tagok || {}).length > 1 ? `<span class="kicsi" title="Megosztva">${ikon('emberek')}</span>` : ''}</a>`;
   return `
-    <button class="gomb fo teljes" data-akcio="uj-lista">${ikon('plusz')} Új lista</button>
-    <div class="cimke">Saját listák</div>
+    <div class="sor-sugo"><button class="gomb fo teljes" data-akcio="uj-lista">${ikon('plusz')} Új lista</button>${sugoGomb('uj-lista')}</div>
+    <div class="cimke">Saját listák ${sugoGomb('listak')}</div>
     ${sajat.map(sor).join('') || '<div class="halvany">Még nincs saját listád.</div>'}
     ${megosztott.length ? `<div class="cimke">Megosztva velem</div>${megosztott.map(sor).join('')}` : ''}
     ${archiv.length ? `<div class="cimke">Archív</div>${archiv.map(sor).join('')}` : ''}
     <div class="oldalsav-lab">
+      <a href="#/sugo" class="lista-link ${A.oldal === 'sugo' ? 'aktiv' : ''}"><span class="sugo-ikon">?</span> <span>Súgó</span></a>
       ${A.admin ? `<a href="#/admin" class="lista-link ${A.oldal === 'admin' ? 'aktiv' : ''}">${ikon('beallit')} <span>Admin</span></a>` : ''}
       <button class="lista-link" data-akcio="kilepes">${ikon('ki')} <span>Kijelentkezés</span></button>
       <div class="halvany kicsi-szoveg">${esc(A.email)}</div>
@@ -401,13 +408,14 @@ function listaOldal() {
       <div class="halvany">${l.lezart ? '<span class="jelveny">Lezárva · csak olvasható</span> ' : ''}${esc(SZEREP_NEV[szerep] || '')}${tagSzam > 1 ? ` · ${tagSzam} tag` : ' · csak te látod'}</div>
     </div>
     <div class="fej-gombok">
-      <button class="gomb" data-akcio="bolt-mod">${ikon('kosar')} Bolt-mód</button>
+      <button class="gomb" data-akcio="bolt-mod">${ikon('kosar')} Bolt-mód</button>${sugoGomb('boltmod')}
       <button class="gomb" data-akcio="beallitasok">${ikon('beallit')} <span class="csak-asztal">Beállítások</span></button>
     </div>
   </div>
   <nav class="fulek" role="tablist">
     ${[['megveendo', 'Megveendő'], ['megvett', 'Megvett'], ['osszes', 'Összes']].map(([k, n]) =>
       `<button role="tab" aria-selected="${A.ful === k}" class="ful ${A.ful === k ? 'aktiv' : ''}" data-akcio="ful" data-ful="${k}">${n} <span class="szamlalo">${db[k]}</span></button>`).join('')}
+    ${sugoGomb('fulek')}
   </nav>
   <div class="szurok">
     <label class="szuro ${A.szuro.kat ? 'aktiv' : ''}"><span class="lathatatlan">Kategória</span>
@@ -416,11 +424,13 @@ function listaOldal() {
       <select data-akcio="szuro" data-szuro="aruhaz"><option value="">Áruház: mind</option>${opciok(aruOpc, vanAruNelkul, A.szuro.aruhaz, 'Áruház nélkül')}</select></label>
     <label class="szuro ${A.szuro.alkalom ? 'aktiv' : ''}"><span class="lathatatlan">Alkalom</span>
       <select data-akcio="szuro" data-szuro="alkalom"><option value="">Alkalom: mind</option>${opciok(alkOpc, vanAlkNelkul, A.szuro.alkalom, 'Alkalom nélkül')}</select></label>
+    ${sugoGomb('szures')}
     <label class="szuro"><span class="lathatatlan">Rendezés</span>
       <select data-akcio="rendezes">
         ${[['kategoria', 'Rendezés: kategória'], ['nev', 'Rendezés: név'], ['aruhaz', 'Rendezés: áruház'], ['datum', 'Rendezés: dátum']].map(([k, n]) =>
           `<option value="${k}" ${A.rendezes === k ? 'selected' : ''}>${n}</option>`).join('')}
       </select></label>
+    ${sugoGomb('rendezes')}
     ${(A.szuro.kat || A.szuro.aruhaz || A.szuro.alkalom) ? `<button class="gomb kicsi" data-akcio="szuro-torles">Szűrők törlése</button>` : ''}
   </div>
   <div class="tetelek">
@@ -429,7 +439,7 @@ function listaOldal() {
       <div class="kartya">${tetelSorok(c.tetelek)}</div>`).join('')
       || `<div class="ures-allapot kicsi"><p>${A.tetelek.length ? 'Ebben a nézetben nincs tétel.' : (irhat ? 'A lista üres. Írd be lent az első tételt.' : 'A lista üres.')}</p></div>`}
   </div>
-  ${l.arKapcsolo ? `<div class="osszesito"><span>Megveendő: <b>${forint(osszegMegveendo)}</b></span><span>Összesen: <b>${forint(osszegMind)}</b></span></div>` : ''}
+  ${l.arKapcsolo ? `<div class="osszesito"><span>Megveendő: <b>${forint(osszegMegveendo)}</b></span><span>Összesen: <b>${forint(osszegMind)}</b> ${sugoGomb('arak')}</span></div>` : ''}
   ${irhat ? `
   <div class="gyors-hely"></div>
   <form class="gyors" data-akcio="gyors">
@@ -438,6 +448,7 @@ function listaOldal() {
       <label class="lathatatlan" for="gyors">Új tétel</label>
       <input id="gyors" autocomplete="off" placeholder="Új tétel gyors felvétele…" value="${esc(A.gyorsSzoveg)}" data-akcio="gyors-gepel" maxlength="200">
       <button type="button" class="kerek-gomb" data-akcio="uj-tetel" aria-label="Új tétel részletesen">${ikon('plusz')}</button>
+      ${sugoGomb('gyors')}
     </div>
   </form>` : ''}`;
 }
@@ -517,7 +528,7 @@ function boltModOldal() {
   const maradt = lathato.filter(t => !t.megveve).length;
   return `
   <div class="bolt-fej">
-    <div><h1>Bolt-mód</h1><div>${esc(A.lista.nev)} · ${maradt} maradt${'wakeLock' in navigator ? ' · kijelző ébren' : ''}</div></div>
+    <div><h1>Bolt-mód ${sugoGomb('boltmod', 'vilagos')}</h1><div>${esc(A.lista.nev)} · ${maradt} maradt${'wakeLock' in navigator ? ' · kijelző ébren' : ''}</div></div>
     <button class="gomb vilagos" data-akcio="bolt-ki">Kilépés</button>
   </div>
   ${csop.map(c => `<h2 class="bolt-cim">${esc(c.cim)}</h2>${c.tetelek.map(t => `
@@ -528,6 +539,46 @@ function boltModOldal() {
     </label>`).join('')}`).join('') || `<div class="ures-allapot"><p>Minden megvan. 🎉</p></div>`}`;
 }
 
+// ---- Súgó ----
+// „?” gomb egy súgóponthoz; a szövegek a js/sugo.js fájlban vannak
+function sugoGomb(kulcs, osztaly = '') {
+  const s = SUGO[kulcs];
+  return s ? `<button type="button" class="sugo-gomb ${osztaly}" data-sugo="${esc(kulcs)}" aria-label="Súgó: ${esc(s.cim)}" title="Súgó: ${esc(s.cim)}">?</button>` : '';
+}
+function sugoAblak(kulcsok) {
+  const lista = kulcsok.split(',').map(k => SUGO[k]).filter(Boolean);
+  if (!lista.length) return;
+  const teljes = A.user && A.engedely; // a teljes Súgó oldal csak belépve érhető el
+  const d = ablak(`<div class="ablak-test sugo-ablak">
+    ${lista.map(s => `<h2>${esc(s.cim)}</h2><div class="sugo-szoveg">${s.szoveg}</div>`).join('')}
+    <div class="ablak-lab">${teljes ? '<button type="button" class="gomb" data-teljes-sugo>Teljes súgó</button>' : ''}<span class="ter"></span>
+      <button type="button" class="gomb fo" data-bezar>Bezárás</button></div>
+  </div>`);
+  d.querySelector('[data-bezar]').addEventListener('click', () => d.close());
+  const t = d.querySelector('[data-teljes-sugo]');
+  if (t) t.addEventListener('click', () => {
+    document.querySelectorAll('dialog[open]').forEach(x => x.close());
+    location.hash = '#/sugo';
+  });
+}
+function sugoOldal() {
+  return `
+  <div class="lista-fej"><div><h1>Súgó</h1><div class="halvany">A „?” gombok az adott részhez tartozó súgót nyitják meg.</div></div></div>
+  ${FEJEZETEK.filter(f => !f.admin || A.admin).map(f => `
+    <section class="kartya doboz sugo-fejezet">
+      <h2>${esc(f.cim)}</h2>
+      ${f.kulcsok.filter(k => SUGO[k]).map(k => `<div class="sugo-pont" id="sugo-${esc(k)}"><h3>${esc(SUGO[k].cim)}</h3><div class="sugo-szoveg">${SUGO[k].szoveg}</div></div>`).join('')}
+    </section>`).join('')}`;
+}
+// Minden „?” gomb (az ablakokban is): elkapjuk, mielőtt a címke vagy a lista kattintáskezelője reagálna
+document.addEventListener('click', (e) => {
+  const g = e.target.closest && e.target.closest('[data-sugo]');
+  if (!g) return;
+  e.preventDefault();
+  e.stopPropagation();
+  sugoAblak(g.dataset.sugo);
+}, true);
+
 // ---- Admin oldal ----
 function adminOldal() {
   if (!A.admin) return '<div class="ures-allapot"><p>Ez az oldal csak az adminnak érhető el.</p></div>';
@@ -535,7 +586,7 @@ function adminOldal() {
   <div class="lista-fej"><div><h1>Admin</h1><div class="halvany">A listák tartalmát innen sem látod, csak azt, amiben tag vagy.</div></div></div>
   <div class="admin-racs">
     <section class="kartya doboz">
-      <h2>Fehérlista</h2>
+      <h2>Fehérlista ${sugoGomb('feherlista')}</h2>
       <p class="halvany">Csak ezek a Google fiókok léphetnek be.</p>
       <form class="sor-urlap" data-akcio="feher-felvesz">
         <label><span class="lathatatlan">Név</span><input name="nev" placeholder="Név" required maxlength="80"></label>
@@ -547,11 +598,11 @@ function adminOldal() {
         <td>${f.email !== A.email ? `<button class="gomb kicsi veszely" data-akcio="feher-torol" data-email="${esc(f.email)}">Eltávolítás</button>` : ''}</td></tr>`).join('')}
       </tbody></table>
       <div class="elvalaszto"></div>
-      <div class="sor-ter"><div><b>Mentés</b><div class="halvany">Az általad látható adatok letöltése egy fájlba (a nagy képek nélkül).</div></div>
+      <div class="sor-ter"><div><b>Mentés</b> ${sugoGomb('export')}<div class="halvany">Az általad látható adatok letöltése egy fájlba (a nagy képek nélkül).</div></div>
         <button class="gomb" data-akcio="export">Export JSON</button></div>
     </section>
     <section class="kartya doboz">
-      <h2>Kategóriák</h2>
+      <h2>Kategóriák ${sugoGomb('admin-kat')}</h2>
       <p class="halvany">Felvenni bárki tud (a tétel szerkesztésénél). Sorrendezni és törölni csak te.</p>
       ${A.kategoriak.length ? `<ol class="kat-lista">${A.kategoriak.map((k, i) => `<li>
         <span class="kat-nev">${esc(k.nev)}${k.letrehoztaNev ? ` <span class="halvany kicsi-szoveg">· ${esc(k.letrehoztaNev)}</span>` : ''}</span>
@@ -580,7 +631,7 @@ function ablak(html, { szeles = false } = {}) {
 // ---- Új lista ----
 function ujListaAblak() {
   const d = ablak(`<form method="dialog" class="ablak-test">
-    <h2>Új lista</h2>
+    <h2>Új lista ${sugoGomb('uj-lista')}</h2>
     <label class="mezo"><span>Lista neve</span><input name="nev" required maxlength="100" autofocus></label>
     <div class="ablak-lab"><button value="megse" class="gomb" formnovalidate>Mégse</button><button value="ok" class="gomb fo">Létrehozás</button></div>
   </form>`);
@@ -616,13 +667,13 @@ function tetelAblak(tetelId, elotoltNev = '') {
   let kepTorles = false;
 
   const d = ablak(`<form method="dialog" class="ablak-test">
-    <h2>${t ? (irhat ? 'Tétel szerkesztése' : 'Tétel') : 'Új tétel'}</h2>
-    <label class="mezo"><span>Név</span><input name="nev" required maxlength="200" list="dl-tetel" value="${esc(t ? t.nev : elotoltNev)}" ${ro}></label>
+    <h2>${t ? (irhat ? 'Tétel szerkesztése' : 'Tétel') : 'Új tétel'} ${sugoGomb('tetel')}</h2>
+    <label class="mezo"><span>Név ${sugoGomb('nev')}</span><input name="nev" required maxlength="200" list="dl-tetel" value="${esc(t ? t.nev : elotoltNev)}" ${ro}></label>
     <div class="mezo-sor">
-      <label class="mezo"><span>Mennyiség</span><input name="mennyiseg" inputmode="decimal" value="${esc(t && t.mennyiseg != null ? szam(t.mennyiseg) : '')}" ${ro}></label>
+      <label class="mezo"><span>Mennyiség ${sugoGomb('mennyiseg')}</span><input name="mennyiseg" inputmode="decimal" value="${esc(t && t.mennyiseg != null ? szam(t.mennyiseg) : '')}" ${ro}></label>
       <label class="mezo"><span>Mértékegység</span><input name="egyseg" maxlength="30" list="dl-egyseg" value="${esc(t ? t.egyseg : '')}" ${ro}></label>
     </div>
-    <label class="mezo"><span>Kategória</span><select name="kategoriaId" ${ro}>
+    <label class="mezo"><span>Kategória ${sugoGomb('kategoria')}</span><select name="kategoriaId" ${ro}>
       <option value="">— nincs —</option>
       ${kategoriak.filter(k => !k.sajat).map(k => `<option value="${esc(k.id)}" ${aktKat === k.id ? 'selected' : ''}>${esc(k.nev)}</option>`).join('')}
       ${kategoriak.some(k => k.sajat) ? `<optgroup label="Csak ezen a listán">${kategoriak.filter(k => k.sajat).map(k => `<option value="${esc(k.id)}" ${aktKat === k.id ? 'selected' : ''}>${esc(k.nev)}</option>`).join('')}</optgroup>` : ''}
@@ -630,21 +681,21 @@ function tetelAblak(tetelId, elotoltNev = '') {
       ${irhat ? '<option value="__uj">+ Új közös kategória…</option>' : ''}
     </select></label>
     <div class="mezo-sor">
-      <label class="mezo"><span>Áruház</span><input name="aruhaz" maxlength="100" list="dl-aruhaz" value="${esc(t ? t.aruhaz : '')}" ${ro}></label>
-      <label class="mezo"><span>Alkalom</span><input name="alkalom" maxlength="100" list="dl-alkalom" value="${esc(t ? t.alkalom : '')}" ${ro}></label>
+      <label class="mezo"><span>Áruház ${sugoGomb('aruhaz')}</span><input name="aruhaz" maxlength="100" list="dl-aruhaz" value="${esc(t ? t.aruhaz : '')}" ${ro}></label>
+      <label class="mezo"><span>Alkalom ${sugoGomb('alkalom')}</span><input name="alkalom" maxlength="100" list="dl-alkalom" value="${esc(t ? t.alkalom : '')}" ${ro}></label>
     </div>
-    ${l.arKapcsolo ? `<label class="mezo"><span>Ár (Ft)</span><input name="ar" inputmode="decimal" value="${esc(t && t.ar != null ? t.ar : '')}" ${ro}></label>` : ''}
-    <label class="mezo"><span>Megjegyzés</span><input name="megjegyzes" maxlength="1000" value="${esc(t ? t.megjegyzes : '')}" ${ro}></label>
-    <label class="mezo"><span>Link</span><input name="link" type="url" maxlength="2000" placeholder="https://" value="${esc(t ? t.link : '')}" ${ro}></label>
+    ${l.arKapcsolo ? `<label class="mezo"><span>Ár (Ft) ${sugoGomb('ar')}</span><input name="ar" inputmode="decimal" value="${esc(t && t.ar != null ? t.ar : '')}" ${ro}></label>` : ''}
+    <label class="mezo"><span>Megjegyzés ${sugoGomb('megjegyzes')}</span><input name="megjegyzes" maxlength="1000" value="${esc(t ? t.megjegyzes : '')}" ${ro}></label>
+    <label class="mezo"><span>Link ${sugoGomb('link')}</span><input name="link" type="url" maxlength="2000" placeholder="https://" value="${esc(t ? t.link : '')}" ${ro}></label>
     ${t && biztonsagosLink(t.link) ? `<a class="kicsi-szoveg" href="${esc(biztonsagosLink(t.link))}" target="_blank" rel="noopener noreferrer">Link megnyitása ↗</a>` : ''}
     <div class="kep-sor">
       <div class="kep-elonezet">${t && t.belyegkep ? `<img src="${esc(t.belyegkep)}" alt="">` : ikon('kep')}</div>
       ${irhat ? `<div class="kep-gombok">
         <label class="gomb">Fotó / kép<input type="file" accept="image/*" name="kep" hidden></label>
         <button type="button" class="gomb kicsi" data-kep-torol ${t && t.belyegkep ? '' : 'hidden'}>Kép törlése</button>
-        <span class="halvany kicsi-szoveg">Tömörítve kb. 800 px</span></div>` : ''}
+        <span class="halvany kicsi-szoveg">Tömörítve kb. 800 px</span>${sugoGomb('kep')}</div>` : ''}
     </div>
-    ${t ? `<label class="jelolo"><input type="checkbox" name="megveve" ${t.megveve ? 'checked' : ''} ${ro}> Megvéve</label>
+    ${t ? `<label class="jelolo"><input type="checkbox" name="megveve" ${t.megveve ? 'checked' : ''} ${ro}> Megvéve ${sugoGomb('megveve')}</label>
     <div class="meta">Felvette: ${esc(t.felvetteNev || t.felvetteEmail)} · ${datum(ms(t.felvetteAt))}<br>
       ${t.megveve ? `Megvette: ${esc(t.megvetteNev || t.megvetteEmail)} · ${datum(ms(t.megvetteAt))}` : 'Megvéve: még nincs'}</div>` : ''}
     <div class="ablak-lab">
@@ -830,27 +881,27 @@ function beallitasAblak() {
   const d = ablak(`<form method="dialog" class="ablak-test">
     <h2>Lista beállításai</h2>
     ${l.lezart ? '<p class="jelveny">Lezárt lista – csak olvasható. Újranyitás után szerkeszthető.</p>' : ''}
-    <label class="mezo"><span>Lista neve</span><input name="nev" required maxlength="100" value="${esc(l.nev)}" ${ro}></label>
-    <h3>Tagok</h3>
+    <label class="mezo"><span>Lista neve ${sugoGomb('lista-nev')}</span><input name="nev" required maxlength="100" value="${esc(l.nev)}" ${ro}></label>
+    <h3>Tagok ${sugoGomb('tagok')}</h3>
     <div data-tagok></div>
     ${!ro ? `<div class="sor-urlap">
       <label><span class="lathatatlan">Tag</span><select data-uj-tag></select></label>
       <label><span class="lathatatlan">Szerep</span><select data-uj-szerep><option value="szerkeszto">Szerkesztő</option><option value="olvaso">Olvasó</option></select></label>
       <button type="button" class="gomb" data-tag-hozzaad>Hozzáadás</button></div>` : ''}
     <h3>Kapcsolók</h3>
-    <label class="jelolo"><input type="checkbox" name="arKapcsolo" ${l.arKapcsolo ? 'checked' : ''} ${ro}> Ár + összesítő</label>
-    <label class="jelolo"><input type="checkbox" name="osszevonas" ${l.osszevonas ? 'checked' : ''} ${ro}> Azonos nevű tételek összevonása</label>
-    <h3>Közös kategóriák ezen a listán</h3>
+    <label class="jelolo"><input type="checkbox" name="arKapcsolo" ${l.arKapcsolo ? 'checked' : ''} ${ro}> Ár + összesítő ${sugoGomb('arak')}</label>
+    <label class="jelolo"><input type="checkbox" name="osszevonas" ${l.osszevonas ? 'checked' : ''} ${ro}> Azonos nevű tételek összevonása ${sugoGomb('osszevonas')}</label>
+    <h3>Közös kategóriák ezen a listán ${sugoGomb('hasznalt-kat')}</h3>
     <p class="halvany kicsi-szoveg">Ha egy sincs bejelölve, mind látszik.</p>
     <div class="kat-racs">${A.kategoriak.map(k => `<label class="jelolo"><input type="checkbox" name="hasznalt" value="${esc(k.id)}" ${(l.hasznaltKategoriak || []).includes(k.id) ? 'checked' : ''} ${ro}> ${esc(k.nev)}</label>`).join('') || '<span class="halvany">Még nincs közös kategória.</span>'}</div>
-    <h3>Saját kategóriák (csak ezen a listán)</h3>
+    <h3>Saját kategóriák (csak ezen a listán) ${sugoGomb('sajat-kat')}</h3>
     <div data-sajat></div>
     ${!ro ? `<div class="sor-urlap"><label><span class="lathatatlan">Új saját kategória</span><input data-uj-sajat maxlength="60" placeholder="Új saját kategória neve"></label>
       <button type="button" class="gomb" data-sajat-hozzaad>Hozzáadás</button></div>` : ''}
     ${tulaj ? `<h3>Lista kezelése</h3><div class="gomb-sor">
-      ${l.lezart ? '<button type="button" class="gomb" data-ujranyit>Újranyitás</button>' : '<button type="button" class="gomb" data-lezar>Lista lezárása (archív, csak olvasható)</button>'}
-      <button type="button" class="gomb veszely" data-lista-torol>Lista törlése</button></div>` : `
-      <div class="gomb-sor"><button type="button" class="gomb" data-kilep-listabol>Kilépés ebből a listából</button></div>`}
+      ${l.lezart ? '<button type="button" class="gomb" data-ujranyit>Újranyitás</button>' : '<button type="button" class="gomb" data-lezar>Lista lezárása (archív, csak olvasható)</button>'}${sugoGomb('lezaras')}
+      <button type="button" class="gomb veszely" data-lista-torol>Lista törlése</button>${sugoGomb('torles')}</div>` : `
+      <div class="gomb-sor"><button type="button" class="gomb" data-kilep-listabol>Kilépés ebből a listából</button>${sugoGomb('kilepes-lista')}</div>`}
     <div class="ablak-lab"><span class="ter"></span>
       <button value="megse" class="gomb" formnovalidate>${ro ? 'Bezárás' : 'Mégse'}</button>
       ${!ro ? '<button value="ok" class="gomb fo">Mentés</button>' : ''}</div>

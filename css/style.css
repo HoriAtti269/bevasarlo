@@ -213,3 +213,22 @@ label { position: relative; }
 [hidden] { display: none !important; }
 .gomb { white-space: nowrap; }
 @media (max-width: 800px) { .ful { font-size: 14px; white-space: nowrap; } .szamlalo { margin-left: 2px; } }
+
+/* Súgó: „?” gombok, súgó ablak és oldal */
+.sugo-gomb { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; padding: 0; margin: 0 2px;
+  border: 1.5px solid var(--zold); border-radius: 11px; background: #fff; color: var(--zold); font-family: inherit; font-weight: 700; font-size: 13px; line-height: 1; cursor: pointer; vertical-align: middle; }
+.sugo-gomb:hover, .sugo-gomb:focus-visible { background: var(--zold); color: #fff; }
+.sugo-gomb.vilagos { border-color: #fff; background: transparent; color: #fff; }
+.sugo-fej { font-weight: 700; font-size: 20px; color: #fff !important; text-decoration: none; border: 2px solid rgba(255, 255, 255, .7); width: 34px; height: 34px; }
+.sugo-ikon { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; border: 1.5px solid currentColor; border-radius: 10px; font-weight: 700; font-size: 12px; flex: none; }
+.sor-sugo { display: flex; align-items: center; gap: 6px; }
+.sor-sugo .gomb { flex: 1; }
+.sugo-ablak h2 + .sugo-szoveg { margin-bottom: 12px; }
+.sugo-szoveg p, .sugo-szoveg ul { margin: 0 0 8px; line-height: 1.5; }
+.sugo-szoveg ul { padding-left: 20px; }
+.sugo-fejezet { margin-bottom: 16px; }
+.sugo-pont { padding: 10px 0; border-top: 1px solid var(--keret); }
+.sugo-pont h3 { font-size: 16px; margin: 0 0 6px; }
+.mezo > span .sugo-gomb { width: 20px; height: 20px; font-size: 12px; }
+.fulek .sugo-gomb { align-self: center; margin-left: 6px; }
+.lista-link .sugo-ikon + span { flex: 1; }

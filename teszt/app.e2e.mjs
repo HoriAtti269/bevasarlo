@@ -38,7 +38,8 @@ const oldalak = [];
 async function t(nev, fn) {
   try { await fn(); ok++; console.log('OK    ' + nev); }
   catch (e) { hibas++; console.log('HIBA  ' + nev + '\n      ' + e.message.split('\n')[0]);
-    for (const p of oldalak) { const u = await p.locator('#uzenet').innerText().catch(() => ''); if (u) console.log('      üzenet: ' + u); } }
+    for (const p of oldalak) { const u = await p.locator('#uzenet').innerText().catch(() => ''); if (u) console.log('      üzenet: ' + u); }
+    for (const [i, p] of oldalak.entries()) await p.screenshot({ path: `${KEPEK}/hiba-${hibas}-${i}.png` }).catch(() => {}); }
 }
 async function oldal(email, nev, meret = { width: 1280, height: 860 }) {
   const ctx = await bongeszo.newContext({ viewport: meret, acceptDownloads: true });
@@ -64,6 +65,14 @@ function tartalmaz(a, b, m) { if (!String(a).includes(b)) throw new Error(`${m}:
 // ---------------------------------------------------------------------------
 const kulso = await oldal(null);
 await t('belépő oldal látszik', () => lathato(kulso, 'text=Belépés Google fiókkal'));
+await t('súgó a belépő oldalon (belépés + telepítés)', async () => {
+  await kulso.click('[data-sugo="belepes,telepites"]');
+  await lathato(kulso, 'dialog h2:has-text("Belépés")');
+  await lathato(kulso, 'dialog h2:has-text("Telepítés a telefonra")');
+  elvar(await kulso.locator('dialog [data-teljes-sugo]').count(), 0, 'belépés előtt nincs Teljes súgó gomb');
+  await kulso.click('dialog [data-bezar]');
+  elvar(await kulso.locator('dialog[open]').count(), 0, 'ablak bezárult');
+});
 
 const idegen = await oldal('idegen@pelda.hu', 'Idegen');
 await t('idegen: "Nincs hozzáférésed"', () => lathato(idegen, 'text=Nincs hozzáférésed'));
@@ -277,6 +286,73 @@ await t('újranyitás', async () => {
   await admin.click('[data-akcio=beallitasok]');
   await admin.click('dialog [data-ujranyit]');
   await lathato(admin, '#gyors');
+});
+
+// ---- Súgó ----
+await t('súgó: minden „?” gombhoz van szöveg (lista, tétel, beállítások)', async () => {
+  const ellenoriz = async (hol) => {
+    const kulcsok = await admin.locator('[data-sugo]').evaluateAll(g => g.map(x => x.dataset.sugo));
+    if (!kulcsok.length) throw new Error(hol + ': nincs súgó gomb');
+    const ures = await admin.evaluate((k) => k.filter(x => !document.querySelector(`[data-sugo="${x}"]`).getAttribute('aria-label').startsWith('Súgó: ')), kulcsok);
+    elvar(ures.length, 0, hol + ': cím nélküli súgó gomb');
+    return kulcsok;
+  };
+  const lista = await ellenoriz('lista');
+  for (const k of ['uj-lista', 'listak', 'boltmod', 'fulek', 'szures', 'rendezes', 'gyors']) if (!lista.includes(k)) throw new Error('lista nézetben hiányzik: ' + k);
+  await admin.click('.tetel-test:has-text("Tej")');
+  await lathato(admin, 'dialog [name=nev]');
+  const tetel = await ellenoriz('tétel');
+  await admin.screenshot({ path: KEPEK + '/sugo-tetel.png' });
+  for (const k of ['tetel', 'nev', 'mennyiseg', 'kategoria', 'aruhaz', 'alkalom', 'megjegyzes', 'link', 'kep', 'megveve']) if (!tetel.includes(k)) throw new Error('tétel ablakban hiányzik: ' + k);
+  await admin.click('dialog >> text=Mégse');
+  await admin.click('[data-akcio=beallitasok]');
+  await lathato(admin, 'dialog h2:has-text("Lista beállításai")');
+  const beall = await ellenoriz('beállítások');
+  await admin.screenshot({ path: KEPEK + '/sugo-beallitasok.png' });
+  for (const k of ['lista-nev', 'tagok', 'arak', 'osszevonas', 'hasznalt-kat', 'sajat-kat', 'lezaras', 'torles']) if (!beall.includes(k)) throw new Error('beállításokban hiányzik: ' + k);
+});
+await t('súgó: a „?” nem kapcsolja át a jelölőnégyzetet, a beállítás ablak nyitva marad', async () => {
+  const elotte = await admin.locator('dialog [name=osszevonas]').isChecked();
+  await admin.click('dialog [data-sugo=osszevonas]');
+  await lathato(admin, 'dialog h2:has-text("Azonos nevű tételek összevonása")');
+  await admin.screenshot({ path: KEPEK + '/sugo-ablak.png' });
+  await admin.click('dialog[open] >> nth=-1 >> [data-bezar]');
+  elvar(await admin.locator('dialog [name=osszevonas]').isChecked(), elotte, 'összevonás kapcsoló változatlan');
+  await lathato(admin, 'dialog h2:has-text("Lista beállításai")');
+  await admin.click('dialog >> text=Mégse');
+});
+await t('súgó: a tétel ablakban a „?” nem nyitja le a kategóriát, és megjelenik a szöveg', async () => {
+  await admin.click('.tetel-test:has-text("Tej")');
+  await admin.click('dialog [data-sugo=kategoria]');
+  await lathato(admin, 'dialog h2:has-text("Kategória")');
+  tartalmaz(await admin.locator('dialog[open] >> nth=-1').innerText(), 'Új közös kategória', 'kategória súgó szövege');
+  await admin.click('dialog[open] >> nth=-1 >> [data-bezar]');
+  await lathato(admin, 'dialog [name=nev]');
+  await admin.click('dialog >> text=Mégse');
+});
+await t('súgó oldal: fejléc gomb, fejezetek, admin fejezet csak adminnak', async () => {
+  await admin.click('.fejlec .sugo-fej');
+  await lathato(admin, 'h1:has-text("Súgó")');
+  const fej = await admin.locator('.sugo-fejezet h2').allInnerTexts();
+  elvar(fej.join('|'), 'Első lépések|Listák|Tételek|Nézet és vásárlás|Lista beállításai|Admin|Ha valami nem megy', 'fejezetek');
+  elvar(await admin.locator('.sugo-pont').count(), 35, 'súgópontok száma');
+  await anna.click('.fejlec .sugo-fej');
+  await lathato(anna, 'h1:has-text("Súgó")');
+  elvar((await anna.locator('.sugo-fejezet h2').allInnerTexts()).includes('Admin'), false, 'Anna nem látja az Admin fejezetet');
+  await anna.screenshot({ path: KEPEK + '/sugo-mobil.png' });
+  const szeles = await anna.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  elvar(szeles <= 0, true, 'mobilon a súgó oldal nem lóg ki');
+  await anna.goBack();
+});
+await t('súgó: „Teljes súgó” gomb az ablakból a súgó oldalra visz', async () => {
+  await admin.goBack();
+  await lathato(admin, '[data-sugo=rendezes]');
+  await admin.click('[data-sugo=rendezes]');
+  await admin.click('dialog [data-teljes-sugo]');
+  await lathato(admin, 'h1:has-text("Súgó")');
+  elvar(await admin.locator('dialog[open]').count(), 0, 'ablak bezárult');
+  await admin.screenshot({ path: KEPEK + '/sugo-oldal.png' });
+  await admin.goBack();
 });
 
 // Telepített (főképernyős) app: felugró ablak helyett átirányítással lép be
