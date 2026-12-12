@@ -4,6 +4,7 @@
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { join, extname } from 'node:path';
 
 const GYOKER = new URL('..', import.meta.url).pathname;
@@ -83,8 +84,75 @@ await t('sablonok: üres Excel és Word sablon → 0 sor, fejléc felismerve', a
       const b = await (await fetch('/sablon/' + f)).arrayBuffer();
       return fajlBeolvas(new File([b], f)).then(x => ({ sorok: x.sorok.length, megj: x.megjegyzesek }), err => ({ hiba: err.message }));
     }, f);
-    elvar(e, { sorok: 0, megj: [] }, f);
+    elvar(e, { sorok: 0, megj: f.endsWith('.xlsx') ? ['A „Bevásárlólista” munkalapot olvastam be (ez volt kiválasztva mentéskor).'] : [] }, f);
   }
+});
+
+// ---- v5: sütemény-táblázat (a feleség valódi fájlja) és szabad szöveges Word ----
+// A valódi családi fájlok a teszt/import/privat/ mappában vannak, ez NINCS a (nyilvános) repóban.
+// Ha hiányoznak, ezek a próbák kimaradnak.
+const PRIVAT = existsSync(join(GYOKER, 'teszt/import/privat/suti.xlsx'));
+if (!PRIVAT) console.log('MEGJEGYZÉS: teszt/import/privat/ hiányzik – a valódi fájlos próbák kimaradnak');
+const tp = (nev, fn) => PRIVAT ? t(nev, fn) : Promise.resolve();
+const sutiSor = (s) => [s.blokk, s.nev, s.mennyiseg, s.egyseg];
+await tp('sütis Excel (eredeti): aktív munkalap 2026, Összesen sor, felirat-mértékegység figyelmeztetéssel, Egyéb lista', async () => {
+  const e = await beolvas('privat/suti.xlsx');
+  if (e.hiba) throw new Error(e.hiba);
+  elvar(e.forma, 'Excel sütemény-táblázat', 'forma');
+  elvar(e.megjegyzesek[0], 'A „2026” munkalapot olvastam be (ez volt kiválasztva mentéskor).', 'munkalap');
+  elvar(e.megjegyzesek[1], 'Nincs hozzávaló megadva: mézes pogácsa.', 'üres sütemény');
+  elvar(e.megjegyzesek[2].startsWith('⚠️ Nincs mértékegység sor'), true, 'mértékegység figyelmeztetés');
+  elvar(e.megjegyzesek.length, 3, 'nincs több megjegyzés (2026-ban jók a képletek)');
+  elvar(sutiSor(e.sorok[0]), ['Sütemény-hozzávalók', 'liszt', 551, 'dkg'], 'liszt');
+  elvar(e.sorok[0].megjegyzes.startsWith('citromos 30 · linzer 148'), true, 'liszt bontása');
+  elvar(e.sorok.filter(s => s.blokk === 'Sütemény-hozzávalók').length, 11, 'hozzávalók száma');
+  const egyeb = Object.fromEntries(e.sorok.filter(s => s.blokk === 'Egyéb').map(s => [s.nev, [s.mennyiseg, s.egyseg]]));
+  elvar(egyeb['vaníliás cuki'], [10, 'db'], 'Egyéb: csak szám → db');
+  elvar(egyeb['fahéj'], [1, 'cs'], 'Egyéb: „1 cs”');
+  elvar(egyeb['tejszín'], [null, ''], 'Egyéb: üres → csak név');
+  elvar(e.sorok.every(s => !s.hibak.length), true, 'nincs hibás sor');
+});
+await tp('sütis Excel (javított): mértékegység sor, képlet érték nélkül → összeg, egy összevont megjegyzés', async () => {
+  const e = await beolvas('privat/suti-javitott.xlsx');
+  if (e.hiba) throw new Error(e.hiba);
+  const h = Object.fromEntries(e.sorok.filter(s => s.blokk === 'Sütemény-hozzávalók').map(s => [s.nev, [s.mennyiseg, s.egyseg]]));
+  elvar([h.liszt, h['tojás'], h.citrom, h.tej], [[551, 'dkg'], [42, 'db'], [6, 'db'], [19, 'dl']], 'mennyiség + egység a sorból');
+  elvar(e.megjegyzesek.filter(m => m.includes('nincs kiszámolt érték')).length, 1, 'egy összevont megjegyzés');
+  elvar(e.megjegyzesek.some(m => m.includes('Nincs mértékegység sor')), false, 'nincs felirat-figyelmeztetés');
+});
+await t('sütis Excel: hibás SZUM → figyelmeztetés, az Összesen értéket veszi', async () => {
+  const e = await p.evaluate(async () => {
+    const { sutiTablazat } = await import('/js/import.js');
+    return sutiTablazat([['', 'tej', 'dió'], ['mértékegység', 'dl', ''], ['A', '2', '3'], ['B', '4', ''], ['Összesen', '5', '3'], [], ['Egyéb'], ['fahéj', '1 cs'], ['olaj', 'kevés']]);
+  });
+  elvar(e.sorok.map(s => [s.nev, s.mennyiseg, s.egyseg, s.megjegyzes]), [['tej', '5', 'dl', 'A 2 · B 4'], ['dió', '3', '', 'A 3'], ['fahéj', '1', 'cs', ''], ['olaj', '', '', 'kevés']], 'sorok');
+  elvar(e.megjegyzesek, ['⚠️ „tej”: az Összesen sorban 5, de a sütemények összege 6. Az Összesen sort vettem, ellenőrizd a képletet!'], 'figyelmeztetés');
+});
+await tp('szabad szöveges Word (decemberi lista): blokkok, mennyiség, konyhai mérték, összevonás, óvatosság', async () => {
+  const e = await beolvas('privat/december.docx');
+  if (e.hiba) throw new Error(e.hiba);
+  elvar(e.forma, 'Word sorok', 'forma');
+  const n = (nev, blokk) => { const s = e.sorok.find(x => x.nev === nev && (blokk === undefined || x.blokk === blokk)); if (!s) throw new Error('nincs ilyen sor: ' + nev); return [s.mennyiseg, s.egyseg, s.megjegyzes]; };
+  elvar(n('savanyú káposzta'), [5, 'kg', ''], 'sor eleji mennyiség');
+  elvar(n('1+2 kg lapocka/comb'), [null, '', ''], 'összeadás → nem bont');
+  elvar(n('1-2 egész csirke'), [null, '', ''], 'tól–ig → nem bont');
+  elvar(n('5 paprika, 5 paradicsom'), [null, '', ''], 'több szám → nem bont');
+  elvar(n('lazac'), [400, 'g', ''], '„400 g” + „lazac” összevonva');
+  elvar(n('vaj', 3), [null, '', 'receptben: 4 ek'], 'konyhai mérték → megjegyzés');
+  elvar(n('sárgarépa', 3), [1, 'szál', '(130 g/szál)'], 'zárójeles sor → előző megjegyzése');
+  elvar(n('ecet?'), [null, '', ''], 'a kérdőjel a névben marad');
+  elvar([...new Set(e.sorok.map(s => s.blokk))], [1, 2, 3, 4, 5, 6, 7], 'blokkok');
+  const hosszu = e.sorok.filter(s => s.figyelmeztetes);
+  elvar(hosszu.length >= 3 && hosszu.every(s => s.nev.length > 100), true, 'hosszú bekezdések jelölve');
+});
+await tp('szabad szöveges Word: felismerés kikapcsolva → minden sor szó szerint név', async () => {
+  const e = await p.evaluate(async () => {
+    const { fajlBeolvas, sorErtelmez } = await import('/js/import.js');
+    const b = await (await fetch('/teszt/import/privat/december.docx')).arrayBuffer();
+    const x = await fajlBeolvas(new File([b], 'december.docx'));
+    return sorErtelmez(x.nyers, false).filter(s => s.blokk === 3).slice(0, 3).map(s => [s.nev, s.mennyiseg, s.egyseg]);
+  });
+  elvar(e, [['400 g', '', ''], ['lazac', '', ''], ['1 csokor', '', '']], 'szó szerint');
 });
 
 console.log(`\n${ok} sikeres, ${hibas} hibás`);

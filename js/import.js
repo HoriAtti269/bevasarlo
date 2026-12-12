@@ -2,7 +2,7 @@
 // Külső program nélkül: az .xlsx és a .docx valójában ZIP csomag, ezt a böngésző beépített
 // kicsomagolójával (DecompressionStream) nyitjuk ki, az XML-t pedig a DOMParser olvassa.
 // Szabály: nem találgatunk. Amit nem lehet egyértelműen beolvasni, az hibaként látszik az előnézetben.
-import { kulcs, szamBe, biztonsagosLink } from './seged.js';
+import { kulcs, szam, szamBe, biztonsagosLink } from './seged.js';
 
 // A fejléc lehetséges feliratai mezőnként (kisbetűsítve, ékezettel és anélkül is)
 const FEJLEC = {
@@ -105,22 +105,100 @@ async function xlsxBeolvas(buf) {
     return { nev: s.getAttribute('name'), ut: cel };
   }) : [];
   if (!lapok.length) throw new Error('Az Excel fájlban nem találok munkalapot.');
-  // az első olyan munkalap, amelyen van „Név” fejléc; ha egyiken sincs, az első
-  let elso = null;
-  for (const [i, lap] of lapok.entries()) {
-    const doc = await xml(lap.ut);
-    if (!doc) continue;
-    const racs = lapRacs(doc, kozos);
-    const ered = tablazatbolSorok(racs, 'Excel');
-    if (!elso) elso = { ered, lap };
-    if (!ered.megjegyzesek.some(m => m.startsWith('Nem találtam'))) {
-      if (i > 0) ered.megjegyzesek.unshift(`A „${lap.nev}” munkalapot olvastam be.`); // ha nem az első lapon volt a lista
-      return ered;
+  // az aktív munkalap (amelyik mentéskor ki volt választva)
+  const nezet = wb ? elemek(wb, 'workbookView')[0] : null;
+  const aktiv = Math.min(Number(nezet && nezet.getAttribute('activeTab')) || 0, lapok.length - 1);
+  const lap = lapok[aktiv];
+  const doc = await xml(lap.ut);
+  if (!doc) throw new Error('Az Excel fájl munkalapja nem olvasható.');
+  const racs = lapRacs(doc, kozos);
+  const lapMegj = lapok.length > 1 ? [`A „${lap.nev}” munkalapot olvastam be (ez volt kiválasztva mentéskor).`] : [];
+  // 1. sima lista „Név” fejléccel  2. sütemény-táblázat „Összesen” sorral  3. végső eset: első oszlop = nevek
+  const sima = tablazatbolSorok(racs, 'Excel');
+  if (!sima.megjegyzesek.some(m => m.startsWith('Nem találtam'))) { sima.megjegyzesek.unshift(...lapMegj); return sima; }
+  const suti = sutiTablazat(racs);
+  if (suti) { suti.megjegyzesek.unshift(...lapMegj); return suti; }
+  sima.megjegyzesek.unshift(...lapMegj);
+  return sima;
+}
+
+// ---- Sütemény-táblázat: soronként sütemény, oszloponként hozzávaló, alul „Összesen” sor, alatta „Egyéb” lista ----
+// Mértékegység: a fejléc alatti „mértékegység” sorból; ha nincs, a fejléc zárójeléből („tojás (db)”),
+// végül az összesítő sor feliratából („Összesen dkg:”). Az Összesen sort olvassuk, de ellenőrizzük a sütemények összegével.
+const EGYSEG_SOR = ['mértékegység', 'mertekegyseg', 'egység', 'egyseg', 'me', 'm.e.'];
+const szamE = (x) => String(x ?? '').trim() !== '' && szamBe(x) !== null;
+export function sutiTablazat(racs) {
+  const elso = (sor) => kulcs((sor || [])[0]);
+  const osszIndex = racs.findIndex(sor => elso(sor).startsWith('összesen'));
+  if (osszIndex < 1) return null;
+  // felfelé: sütemény-sorok (csak szám vagy üres), a mértékegység sor, majd a fejléc
+  let egysegIndex = -1, fejIndex = -1;
+  for (let i = osszIndex - 1; i >= 0; i--) {
+    const sor = racs[i] || [];
+    if (EGYSEG_SOR.includes(elso(sor).replace(/:$/, ''))) { egysegIndex = i; continue; }
+    if (sor.slice(1).some(c => String(c ?? '').trim() !== '' && !szamE(c))) { fejIndex = i; break; }
+  }
+  if (fejIndex < 0) return null;
+  const fej = racs[fejIndex];
+  const osszSor = racs[osszIndex];
+  const osszFelirat = String(osszSor[0] ?? '').trim().replace(/^összesen\s*/i, '').replace(/[:.]+$/, '').trim();
+  const sutiSorok = [];
+  for (let i = fejIndex + 1; i < osszIndex; i++) if (i !== egysegIndex && String((racs[i] || [])[0] ?? '').trim()) sutiSorok.push(racs[i]);
+  const megjegyzesek = [], sorok = [], osszegbol = [], feliratbol = [];
+  const uresSutik = sutiSorok.filter(sor => !sor.slice(1).some(szamE)).map(sor => String(sor[0]).trim());
+  if (uresSutik.length) megjegyzesek.push('Nincs hozzávaló megadva: ' + uresSutik.join(', ') + '.');
+  for (let j = 1; j < fej.length; j++) {
+    const nevNyers = String(fej[j] ?? '').trim();
+    if (!nevNyers) continue;
+    const zarojel = nevNyers.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
+    const nev = zarojel ? zarojel[1].trim() : nevNyers;
+    const osszeg = sutiSorok.reduce((m, sor) => m + (szamE(sor[j]) ? szamBe(sor[j]) : 0), 0);
+    // az összesítő cella: szám, vagy szöveg „551 dkg” formában
+    const cella = String(osszSor[j] ?? '').trim();
+    const szoveges = cella.match(/^(\d+(?:[.,]\d+)?)\s*(\D.*)?$/);
+    let menny = szamE(cella) ? szamBe(cella) : (szoveges ? szamBe(szoveges[1]) : null);
+    if (menny === null) {
+      if (osszeg) osszegbol.push(nev);
+      menny = osszeg;
+    } else if (Math.abs(menny - osszeg) > 1e-9) {
+      megjegyzesek.push(`⚠️ „${nev}”: az Összesen sorban ${szam(menny)}, de a sütemények összege ${szam(osszeg)}. Az Összesen sort vettem, ellenőrizd a képletet!`);
+    }
+    if (!menny) continue;
+    const sajatEgyseg = String((egysegIndex >= 0 ? racs[egysegIndex][j] : '') ?? '').trim()
+      || (zarojel ? zarojel[2].trim() : '') || (szoveges && szoveges[2] ? szoveges[2].trim() : '');
+    if (!sajatEgyseg && osszFelirat) feliratbol.push(nev);
+    const egyseg = sajatEgyseg || osszFelirat;
+    const bontas = sutiSorok.filter(sor => szamE(sor[j])).map(sor => `${String(sor[0]).trim()} ${szam(szamBe(sor[j]))}`).join(' · ');
+    sorok.push({ sorszam: osszIndex + 1, blokk: 'Sütemény-hozzávalók', nev, mennyiseg: String(menny), egyseg, kategoria: '', aruhaz: '', alkalom: '',
+      megjegyzes: bontas.length > 1000 ? bontas.slice(0, 997) + '…' : bontas, link: '', ar: '' });
+  }
+  if (osszegbol.length) megjegyzesek.push('Az Összesen sorban nincs kiszámolt érték, ezért a sütemények összegét vettem ennél: ' + osszegbol.join(', ') + '. (Excelben megnyitva és újra mentve ez eltűnik.)');
+  if (feliratbol.length) megjegyzesek.push(`⚠️ Nincs mértékegység sor, ezért az „Összesen ${osszFelirat}” feliratból mindenhez „${osszFelirat}” került: ${feliratbol.join(', ')}. Ellenőrizd, vagy írj a fejléc alá egy „mértékegység” sort!`);
+  // „Egyéb” lista az összesítő alatt; a közte lévő sorokat (pl. „Másfélszeres adag”) nem olvassuk, de szólunk
+  const egyebIndex = racs.findIndex((sor, i) => i > osszIndex && ['egyéb', 'egyeb', 'egyéb:'].includes(elso(sor)));
+  const kihagyott = [];
+  for (let i = osszIndex + 1; i < (egyebIndex < 0 ? racs.length : egyebIndex); i++) {
+    const sor = racs[i] || [];
+    if (sor.some(c => String(c ?? '').trim())) kihagyott.push(String(sor[0] ?? '').trim() || `${i + 1}. sor`);
+  }
+  if (kihagyott.length) megjegyzesek.push('Ezeket a sorokat nem olvastam be: ' + kihagyott.join(', ') + '.');
+  if (egyebIndex >= 0) {
+    for (let i = egyebIndex + 1; i < racs.length; i++) {
+      const sor = racs[i] || [];
+      const nev = String(sor[0] ?? '').trim();
+      const m = String(sor[1] ?? '').trim();
+      if (!nev) continue;
+      let mennyiseg = '', egyseg = '', megjegyzes = '';
+      const mm = m.match(/^(\d+(?:[.,]\d+)?)\s*(.*)$/);
+      if (m && szamE(m)) { mennyiseg = m; egyseg = 'db'; }            // csak szám → darab
+      else if (mm) { mennyiseg = mm[1]; egyseg = mm[2].trim(); }    // „1 cs”, „30 dkg”
+      else if (m) megjegyzes = m;                                     // nem szám (pl. „kevés”) → megjegyzés
+      sorok.push({ sorszam: i + 1, blokk: 'Egyéb', nev, mennyiseg, egyseg, kategoria: '', aruhaz: '', alkalom: '', megjegyzes, link: '', ar: '' });
     }
   }
-  if (!elso) throw new Error('Az Excel fájl munkalapja nem olvasható.');
-  return elso.ered;
+  return { forma: 'Excel sütemény-táblázat', sorok, megjegyzesek };
 }
+
 function lapRacs(doc, kozos) {
   const racs = [];
   for (const row of elemek(doc, 'row')) {
@@ -183,27 +261,96 @@ async function docxBeolvas(buf) {
           [...tc.children].filter(x => x.localName === 'p').map(bekezdesSzoveg).filter(Boolean).join(' ')));
       tablak.push(racs);
     } else if (el.localName === 'p') {
-      const s = bekezdesSzoveg(el);
-      if (s) bekezdesek.push(s);
+      bekezdesek.push(bekezdesSzoveg(el)); // az üres sor is kell: az választja el a blokkokat
     }
   }
+  const vanSzoveg = bekezdesek.some(Boolean);
   for (const racs of tablak) {
     const ered = tablazatbolSorok(racs, 'Word táblázat');
     if (!ered.megjegyzesek.some(m => m.startsWith('Nem találtam'))) {
-      if (bekezdesek.length) ered.megjegyzesek.push('A táblázaton kívüli szöveget nem olvastam be.');
+      if (vanSzoveg) ered.megjegyzesek.push('A táblázaton kívüli szöveget nem olvastam be.');
       return ered;
     }
   }
-  if (!bekezdesek.length && tablak.length) {
-    const ered = tablazatbolSorok(tablak[0], 'Word táblázat');
-    return ered;
-  }
-  if (!bekezdesek.length) throw new Error('A Word fájlban nem találok szöveget.');
+  if (!vanSzoveg && tablak.length) return tablazatbolSorok(tablak[0], 'Word táblázat');
+  if (!vanSzoveg) throw new Error('A Word fájlban nem találok szöveget.');
+  // sima szöveg: blokkok (üres sorral elválasztott részek) + soronkénti értelmezés
+  const nyers = [];
+  let blokk = 1, elozoUres = false;
+  bekezdesek.forEach((szoveg, i) => {
+    if (!szoveg) { elozoUres = nyers.length > 0; return; }
+    if (elozoUres) { blokk++; elozoUres = false; }
+    nyers.push({ sorszam: i + 1, blokk, szoveg });
+  });
   return {
     forma: 'Word sorok',
-    sorok: bekezdesek.map((nev, i) => ({ sorszam: i + 1, nev, mennyiseg: '', egyseg: '', kategoria: '', aruhaz: '', alkalom: '', megjegyzes: '', link: '', ar: '' })),
-    megjegyzesek: ['Minden sort egy tétel nevének vettem. Mennyiséget, boltot stb. a Word táblázatból tudok beolvasni.']
+    nyers,
+    sorok: sorErtelmez(nyers, true),
+    megjegyzesek: ['Az üres sorral elválasztott részek külön blokkok: egy pipával kiveheted az egész blokkot.']
   };
+}
+
+// ---- Szöveges sor értelmezése: mennyiség a sor elején, konyhai mérték, recept-párok ----
+// Óvatos: ha a sor többi részében is van szám, vagy tól-ig érték áll az elején, nem bontjuk szét.
+const BOLTI = ['kg', 'kiló', 'kilo', 'dkg', 'deka', 'dag', 'g', 'gr', 'gramm', 'l', 'liter', 'dl', 'cl', 'ml', 'db', 'darab',
+  'cs', 'csomag', 'üveg', 'doboz', 'tábla', 'szál', 'csokor', 'fej', 'adag', 'tasak', 'zacskó', 'rúd', 'pohár', 'karton'];
+const KONYHAI = ['ek', 'kk', 'mk', 'tk', 'evőkanál', 'evokanal', 'kávéskanál', 'kaveskanal', 'teáskanál', 'teaskanal',
+  'mokkáskanál', 'mokkaskanal', 'csipet', 'csipetnyi', 'gerezd', 'marék', 'marek', 'késhegynyi'];
+const egysegKulcs = (e) => kulcs(e).replace(/\.$/, '');
+// „400 g”, „4 ek”, „0.5 db”, „2 l” – csak mennyiség, név nélkül
+function csakMennyiseg(t) {
+  const m = t.match(/^(\d+(?:[.,]\d+)?)\s*([^\d\s]+)?$/);
+  if (!m) return null;
+  const e = m[2] ? egysegKulcs(m[2]) : '';
+  if (e && !BOLTI.includes(e) && !KONYHAI.includes(e)) return null;
+  return { szam: m[1], egyseg: m[2] || '', konyhai: KONYHAI.includes(e) };
+}
+function mennyisegSor(szam, egyseg, konyhai, nev, sorszam, blokk, felismeres) {
+  const s = { sorszam, blokk, nev, mennyiseg: '', egyseg: '', kategoria: '', aruhaz: '', alkalom: '', megjegyzes: '', link: '', ar: '' };
+  if (konyhai) s.megjegyzes = `receptben: ${szam} ${egyseg}`;
+  else { s.mennyiseg = szam; s.egyseg = egyseg || 'db'; }
+  return s;
+}
+export function sorErtelmez(nyers, felismeres = true) {
+  const ki = [];
+  for (let i = 0; i < nyers.length; i++) {
+    const { sorszam, blokk, szoveg } = nyers[i];
+    const t = szoveg.trim();
+    const alap = { sorszam, blokk, nev: t, mennyiseg: '', egyseg: '', kategoria: '', aruhaz: '', alkalom: '', megjegyzes: '', link: '', ar: '' };
+    if (!felismeres) { ki.push(alap); continue; }
+    // zárójeles megjegyzés-sor („(130 g/szál)”) az előző tételhez tartozik
+    if (/^\(.*\)$/.test(t) && ki.length && ki[ki.length - 1].blokk === blokk) {
+      const e = ki[ki.length - 1];
+      e.megjegyzes = [e.megjegyzes, t].filter(Boolean).join(' · ');
+      continue;
+    }
+    // recept-pár: „400 g” + következő sor „lazac”
+    const cs = csakMennyiseg(t);
+    if (cs) {
+      const kov = nyers[i + 1];
+      if (kov && kov.blokk === blokk && !csakMennyiseg(kov.szoveg.trim())) {
+        ki.push(mennyisegSor(cs.szam, cs.egyseg, cs.konyhai, kov.szoveg.trim(), sorszam, blokk));
+        i++;
+        continue;
+      }
+      ki.push(alap);
+      continue;
+    }
+    // mennyiség a sor elején: „5 kg savanyú káposzta”, „20 tojás”
+    const m = t.match(/^(\d+(?:[.,]\d+)?)\s*(\S+)?\s+(.+)$/);
+    if (m && !/^\d+\s*[-–+\/]/.test(t)) {
+      const e = m[2] ? egysegKulcs(m[2]) : '';
+      const egysegE = BOLTI.includes(e) || KONYHAI.includes(e);
+      const nev = egysegE ? m[3] : [m[2], m[3]].filter(Boolean).join(' ');
+      if (!/\d/.test(nev)) {
+        ki.push(mennyisegSor(m[1], egysegE ? m[2] : '', KONYHAI.includes(e), nev.trim(), sorszam, blokk));
+        continue;
+      }
+    }
+    if (t.length > 100) alap.figyelmeztetes = 'Hosszú szöveg, valószínűleg nem tétel (alapból kivéve).';
+    ki.push(alap);
+  }
+  return ki;
 }
 
 // ---- CSV (vessző, pontosvessző vagy tabulátor; UTF-8 vagy a magyar Windows kódolása) ----

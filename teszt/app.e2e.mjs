@@ -3,6 +3,7 @@
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc } from 'firebase/firestore';
@@ -335,7 +336,7 @@ await t('súgó oldal: fejléc gomb, fejezetek, admin fejezet csak adminnak', as
   await lathato(admin, 'h1:has-text("Súgó")');
   const fej = await admin.locator('.sugo-fejezet h2').allInnerTexts();
   elvar(fej.join('|'), 'Első lépések|Listák|Tételek|Nézet és vásárlás|Lista beállításai|Admin|Ha valami nem megy', 'fejezetek');
-  elvar(await admin.locator('.sugo-pont').count(), 38, 'súgópontok száma');
+  elvar(await admin.locator('.sugo-pont').count(), 40, 'súgópontok száma');
   await anna.click('.fejlec .sugo-fej');
   await lathato(anna, 'h1:has-text("Súgó")');
   elvar((await anna.locator('.sugo-fejezet h2').allInnerTexts()).includes('Admin'), false, 'Anna nem látja az Admin fejezetet');
@@ -410,6 +411,47 @@ await t('import: ismeretlen kategória „Kategória nélkül” választással 
   await lathato(admin, '#uzenet:has-text("1 tétel felvéve.")');
   await lathato(admin, '.tetel-test:has-text("Szivacs")');
   elvar(await admin.locator('.csoport-cim:has-text("Háztartás")').count(), 0, 'nem jött létre Háztartás kategória');
+});
+if (existsSync(join(IMPORT, 'privat'))) await t('import sütis Excelből: hozzávalók + Egyéb blokk, figyelmeztetés, közös alkalom', async () => {
+  await admin.click('[data-akcio=import]');
+  await admin.setInputFiles('dialog [data-import-fajl]', join(IMPORT, 'privat/suti.xlsx'));
+  await lathato(admin, '.import-osszegzo');
+  tartalmaz(await szoveg(admin, '.import-osszegzo'), 'Excel sütemény-táblázat · 27 sor · 27 felvehető', 'összegzés');
+  tartalmaz(await szoveg(admin, 'dialog'), 'Nincs mértékegység sor', 'mértékegység figyelmeztetés látszik');
+  elvar(await admin.locator('.import-blokk').count(), 2, 'két blokk');
+  elvar(await admin.locator('[data-import-felismeres]').count(), 0, 'Excelnél nincs felismerés kapcsoló');
+  await admin.click('.import-blokk:has-text("Egyéb") input');
+  elvar(await admin.locator('dialog [data-import-ok]').innerText(), '11 tétel felvétele', 'Egyéb blokk kivéve');
+  await admin.fill('dialog [data-import-alkalom]', 'Sütés');
+  await admin.screenshot({ path: KEPEK + '/import-suti.png' });
+  await admin.click('dialog [data-import-ok]');
+  await lathato(admin, '#uzenet:has-text("11 tétel felvéve.")');
+  await lathato(admin, '.tetel-test:has-text("liszt")');
+  tartalmaz(await szoveg(admin, '.kartya:has(.tetel-test:has-text("liszt"))'), '551', 'liszt mennyisége');
+  tartalmaz(await szoveg(admin, '.kartya:has(.tetel-test:has-text("liszt"))'), 'Sütés', 'közös alkalom');
+  elvar(await admin.locator('.tetel-test:has-text("fahéj")').count(), 0, 'Egyéb nem került fel');
+});
+if (existsSync(join(IMPORT, 'privat'))) await t('import szabad szöveges Wordből: blokkok, hosszú sor kivéve, felismerés ki-be', async () => {
+  await admin.click('[data-akcio=import]');
+  await admin.setInputFiles('dialog [data-import-fajl]', join(IMPORT, 'privat/december.docx'));
+  await lathato(admin, '.import-osszegzo');
+  tartalmaz(await szoveg(admin, '.import-osszegzo'), 'Word sorok', 'összegzés');
+  elvar(await admin.locator('.import-blokk').count(), 7, 'hét blokk');
+  elvar(await admin.locator('.import-sor:has(.figyelmeztetes-szoveg) input:checked').count(), 0, 'hosszú sorok nincsenek kijelölve');
+  tartalmaz(await szoveg(admin, '.import-sor:has-text("savanyú káposzta")'), '5 kg', 'sor eleji mennyiség');
+  tartalmaz(await szoveg(admin, '.import-sor:has-text("receptben: 4 ek")'), 'vaj', 'konyhai mérték megjegyzésben');
+  await admin.screenshot({ path: KEPEK + '/import-word-blokkok.png' });
+  await admin.click('[data-import-felismeres]');
+  await lathato(admin, '.import-sor:has-text("5 kg savanyú káposzta")');
+  await admin.click('[data-import-felismeres]');
+  await lathato(admin, '.import-sor .nev:text-is("savanyú káposzta")');
+  for (const b of [1, 3, 4, 5, 6, 7]) await admin.click(`.import-blokk:has-text("${b}. blokk") input`);
+  const gomb = await admin.locator('dialog [data-import-ok]').innerText();
+  elvar(/^\d+ tétel felvétele$/.test(gomb), true, 'csak a 2. blokk marad: ' + gomb);
+  await admin.click('dialog [data-import-ok]');
+  await lathato(admin, '#uzenet:has-text("tétel felvéve.")');
+  await lathato(admin, '.tetel-test:has-text("savanyú káposzta")');
+  elvar(await admin.locator('.tetel-test:has-text("tarotkártya")').count(), 0, 'a 7. blokk nem került fel');
 });
 await t('import: régi .xls fájlnál érthető hibaüzenet, nincs felvétel', async () => {
   await admin.click('[data-akcio=import]');

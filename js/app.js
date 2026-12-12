@@ -9,7 +9,7 @@ import {
 } from './seged.js';
 import { tomorit } from './kepek.js';
 import { SUGO, FEJEZETEK } from './sugo.js';
-import { fajlBeolvas, sorokEllenoriz } from './import.js';
+import { fajlBeolvas, sorokEllenoriz, sorErtelmez } from './import.js';
 
 // ---------------------------------------------------------------------------
 // Állapot
@@ -851,7 +851,9 @@ function importAblak() {
   if (!l || !irhatok()) return;
   let sorok = [];             // ellenőrzött sorok + kivalasztva + kategoriaId / ujKat
   let ujKatok = new Map();    // ismeretlen kategória kulcsa -> { nev, valasztas: 'uj' | 'ures' }
-  let info = null;            // { forma, megjegyzesek }
+  let info = null;            // { forma, megjegyzesek, nyers? }
+  let felismeres = true;      // Word sorok: mennyiség felismerése a sor elején
+  let kozosAlkalom = '';      // „Alkalom mindegyikhez”
   const d = ablak(`<form method="dialog" class="ablak-test import-ablak">
     <h2>Importálás ${sugoGomb('import')}</h2>
     <p class="halvany kicsi-szoveg">Excel (.xlsx), Word (.docx) vagy CSV fájlból.
@@ -884,17 +886,28 @@ function importAblak() {
           <select data-ujkat="${esc(k)}" aria-label="${esc(u.nev)}">
             <option value="uj" ${u.valasztas === 'uj' ? 'selected' : ''}>Új közös kategória</option>
             <option value="ures" ${u.valasztas === 'ures' ? 'selected' : ''}>Kategória nélkül</option></select></div>`).join('')}` : ''}
+      ${info.nyers ? `<label class="jelolo"><input type="checkbox" data-import-felismeres ${felismeres ? 'checked' : ''}> Mennyiség felismerése a sor elején ${sugoGomb('import-word')}</label>` : ''}
+      ${sorok.length ? `<label class="mezo import-alkalom"><span>Alkalom mindegyikhez (nem kötelező) ${sugoGomb('import-alkalom')}</span>
+        <input data-import-alkalom maxlength="100" list="dl-import-alkalom" value="${esc(kozosAlkalom)}"></label>${datalist('dl-import-alkalom', 'alkalom')}` : ''}
       ${sorok.length ? `<label class="jelolo"><input type="checkbox" data-import-mind ${kivalasztott && kivalasztott === felveheto ? 'checked' : ''} ${felveheto ? '' : 'disabled'}> Mind kijelölése</label>` : ''}
       <div class="import-sorok">${sorok.map((s, i) => {
+        const blokkFej = s.blokk !== undefined && (i === 0 || sorok[i - 1].blokk !== s.blokk) ? (() => {
+          const tagok = sorok.filter(x => x.blokk === s.blokk && !x.hibak.length);
+          const mind = tagok.length && tagok.every(x => x.kivalasztva);
+          const cim = typeof s.blokk === 'number' ? `${s.blokk}. blokk` : s.blokk;
+          return `<label class="import-blokk"><input type="checkbox" data-import-blokk="${esc(s.blokk)}" ${mind ? 'checked' : ''} ${tagok.length ? '' : 'disabled'}>
+            <span>${esc(cim)} · ${sorok.filter(x => x.blokk === s.blokk).length} sor</span></label>`;
+        })() : '';
         const reszlet = [
           s.mennyiseg != null || s.egyseg ? [s.mennyiseg != null ? szam(s.mennyiseg) : '', s.egyseg].filter(Boolean).join(' ') : '',
           s.kategoria, s.aruhaz, s.alkalom, s.megjegyzes, s.ar != null ? forint(s.ar) : '', s.link ? 'link' : ''
         ].filter(Boolean).map(esc).join(' · ');
-        return `<label class="import-sor ${s.hibak.length ? 'hibas' : ''}">
+        return blokkFej + `<label class="import-sor ${s.hibak.length ? 'hibas' : ''}">
           <input type="checkbox" data-import-sor="${i}" ${s.kivalasztva ? 'checked' : ''} ${s.hibak.length ? 'disabled' : ''}>
           <span><span class="nev">${esc(s.nev) || '<i>(nincs név)</i>'}</span> <span class="halvany kicsi-szoveg">${esc(s.sorszam)}. sor</span>
           ${reszlet ? `<span class="reszlet">${reszlet}</span>` : ''}
-          ${s.hibak.length ? `<span class="hiba-szoveg">${s.hibak.map(esc).join(' · ')}</span>` : ''}</span></label>`;
+          ${s.hibak.length ? `<span class="hiba-szoveg">${s.hibak.map(esc).join(' · ')}</span>` : ''}
+          ${s.figyelmeztetes ? `<span class="figyelmeztetes-szoveg">${esc(s.figyelmeztetes)}</span>` : ''}</span></label>`;
       }).join('') || '<p class="halvany">A fájlban nem találtam tételt.</p>'}</div>`;
     okGomb.disabled = !kivalasztott;
     okGomb.textContent = kivalasztott ? `${kivalasztott} tétel felvétele` : 'Felvétel';
@@ -907,19 +920,9 @@ function importAblak() {
     okGomb.disabled = true;
     try {
       const ered = await fajlBeolvas(fajl);
-      info = { forma: ered.forma, megjegyzesek: ered.megjegyzesek };
-      ujKatok = new Map();
-      sorok = sorokEllenoriz(ered.sorok).map(s => {
-        let kategoriaId = '', ujKat = '';
-        if (s.kategoria) {
-          kategoriaId = kategoriaKeres(s.kategoria) || '';
-          if (!kategoriaId) {
-            ujKat = kulcs(s.kategoria);
-            if (!ujKatok.has(ujKat)) ujKatok.set(ujKat, { nev: s.kategoria.replace(/\s+/g, ' '), valasztas: 'uj' });
-          }
-        }
-        return { ...s, kategoriaId, ujKat, kivalasztva: !s.hibak.length };
-      });
+      info = { forma: ered.forma, megjegyzesek: ered.megjegyzesek, nyers: ered.nyers || null };
+      felismeres = true;
+      sorokKeszit(ered.sorok);
       rajzolElonezet();
     } catch (err) {
       console.warn('Importálási hiba', err);
@@ -928,19 +931,38 @@ function importAblak() {
     }
     e.target.value = '';
   });
+  function sorokKeszit(nyersSorok) {
+      ujKatok = new Map();
+      sorok = sorokEllenoriz(nyersSorok).map(s => {
+        let kategoriaId = '', ujKat = '';
+        if (s.kategoria) {
+          kategoriaId = kategoriaKeres(s.kategoria) || '';
+          if (!kategoriaId) {
+            ujKat = kulcs(s.kategoria);
+            if (!ujKatok.has(ujKat)) ujKatok.set(ujKat, { nev: s.kategoria.replace(/\s+/g, ' '), valasztas: 'uj' });
+          }
+        }
+        return { ...s, kategoriaId, ujKat, kivalasztva: !s.hibak.length && !s.figyelmeztetes };
+      });
+  }
   elonezet.addEventListener('change', (e) => {
     const t = e.target;
     if (t.dataset.importSor !== undefined) sorok[Number(t.dataset.importSor)].kivalasztva = t.checked;
     else if (t.dataset.importMind !== undefined) sorok.forEach(s => { if (!s.hibak.length) s.kivalasztva = t.checked; });
     else if (t.dataset.ujkat !== undefined) ujKatok.get(t.dataset.ujkat).valasztas = t.value;
+    else if (t.dataset.importBlokk !== undefined) sorok.forEach(s => { if (String(s.blokk) === t.dataset.importBlokk && !s.hibak.length) s.kivalasztva = t.checked; });
+    else if (t.dataset.importFelismeres !== undefined) { felismeres = t.checked; sorokKeszit(sorErtelmez(info.nyers, felismeres)); }
+    else if (t.dataset.importAlkalom !== undefined) { kozosAlkalom = t.value; return; }
     rajzolElonezet();
   });
+  elonezet.addEventListener('input', (e) => { if (e.target.dataset.importAlkalom !== undefined) kozosAlkalom = e.target.value; });
 
   d.querySelector('form').addEventListener('submit', (e) => {
     if (!e.submitter || e.submitter.value !== 'ok') return;
     const valasztott = sorok.filter(s => s.kivalasztva && !s.hibak.length);
     if (!valasztott.length) { e.preventDefault(); return; }
-    importFelvesz(l, valasztott, ujKatok);
+    const alk = kozosAlkalom.trim().slice(0, 100);
+    importFelvesz(l, alk ? valasztott.map(s => (s.alkalom ? s : { ...s, alkalom: alk })) : valasztott, ujKatok);
   });
 }
 

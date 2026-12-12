@@ -245,5 +245,11 @@ label { position: relative; }
 .import-sor .reszlet { font-size: 13px; color: var(--halvany); overflow-wrap: anywhere; }
 .import-sor.hibas { background: #FDF3F2; cursor: default; }
 .hiba-szoveg { color: var(--piros); font-size: 13px; }
+.import-blokk { display: flex; gap: 10px; align-items: center; padding: 7px 10px; background: var(--zold-halvany); border-top: 1px solid var(--keret); font-size: 13px; font-weight: 700; color: var(--zold-sotet); cursor: pointer; position: sticky; top: 0; z-index: 1; }
+.import-blokk:first-child { border-top: 0; }
+.import-blokk input { width: 20px; height: 20px; accent-color: var(--zold); flex: none; }
+.import-sor .figyelmeztetes-szoveg { font-size: 13px; color: var(--narancs-szoveg); background: var(--narancs-hatter); border-radius: 6px; padding: 1px 6px; align-self: flex-start; margin-top: 2px; }
+.import-alkalom { margin: 8px 0 4px; }
+.import-alkalom > span { display: flex; align-items: center; gap: 6px; }
 .import-kat { gap: 8px; flex-wrap: wrap; margin: 4px 0; font-size: 14px; }
 .import-kat select { min-height: 38px; border: 1px solid var(--keret-eros); border-radius: 10px; padding: 0 8px; background: #fff; }

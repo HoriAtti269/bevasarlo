@@ -74,13 +74,26 @@ export const SUGO = {
   'import-sablon': {
     cim: 'A fájl felépítése',
     szoveg: `<p><b>Excel és CSV:</b> az első sorba kerülnek a fejlécek, alá soronként a tételek. A felismert fejlécek: Név, Mennyiség, Mértékegység, Kategória, Áruház, Alkalom, Megjegyzés, Link, Ár. Csak a Név kötelező, az oszlopok sorrendje tetszőleges, a többi oszlopot az app kihagyja.</p>
-      <p><b>Word:</b> ha a dokumentumban ugyanilyen fejlécű táblázat van, azt olvassa be. Ha nincs táblázat, minden nem üres sort egy tétel nevének vesz.</p>
+      <p>Excelből mindig az a munkalap kerül beolvasásra, amelyik mentéskor ki volt választva.</p>
+      <p><b>Sütemény-táblázat:</b> ha a munkalapon a sütemények soronként, a hozzávalók oszloponként szerepelnek, alattuk egy <b>Összesen</b> sorral, az app hozzávalónként az Összesen sor mennyiségét veszi fel. A mértékegységet a fejléc alatti <b>mértékegység</b> sorból olvassa, ahol nincs megadva, ott darabnak veszi. Ha az Összesen sor eltér a sütemények összegétől, figyelmeztet. Az <b>Egyéb</b> felirat alatti sorok külön tételként kerülnek fel.</p>
+      <p><b>Word:</b> ha a dokumentumban ugyanilyen fejlécű táblázat van, azt olvassa be. Ha nincs táblázat, minden nem üres sor egy tétel lesz (lásd: Szabad szöveges Word lista).</p>
       <p>A legegyszerűbb a letölthető <b>Excel</b> vagy <b>Word</b> sablont kitölteni. A régi .xls és .doc fájlt előbb mentsd el .xlsx vagy .docx formában.</p>`
   },
   'import-kategoria': {
     cim: 'Ismeretlen kategória a fájlban',
     szoveg: `<p>Ha a fájlban olyan kategória szerepel, ami még nincs meg, itt dönthetsz róla. <b>Új közös kategória</b>: létrejön, és a család minden tagja látja. <b>Kategória nélkül</b>: a tétel kategória nélkül kerül fel.</p>
       <p>Az app a meglévő kategóriákat a nevük alapján ismeri fel, a kis- és nagybetű nem számít.</p>`
+  },
+  'import-word': {
+    cim: 'Szabad szöveges Word lista',
+    szoveg: `<p>Táblázat nélküli Word fájlnál minden nem üres sor egy tétel. Az üres sorok blokkokra bontják a listát: egy blokk pipájával az egész blokk egyszerre kijelölhető vagy kivehető.</p>
+      <p><b>Mennyiség felismerése a sor elején:</b> ha be van kapcsolva, a sor elején álló számot és mértékegységet az app mennyiségnek veszi. Konyhai mértéket (evőkanál, kávéskanál, csipet és hasonló) nem vesz mennyiségnek, azt a megjegyzésbe írja. Ha a sorban több szám van, vagy tól–ig érték, a sort változatlanul hagyja névnek. Kikapcsolva minden sor szó szerint névként kerül fel.</p>
+      <p>A csak mennyiségből álló sort az app a következő sorral egy tételbe vonja, a zárójelben álló sort pedig az előző tétel megjegyzéséhez fűzi.</p>
+      <p>A nagyon hosszú sorok narancs jelzést kapnak, és alapból nincsenek kijelölve.</p>`
+  },
+  'import-alkalom': {
+    cim: 'Alkalom mindegyikhez',
+    szoveg: `<p>Ha kitöltöd, minden felvett tétel ezt az alkalmat kapja, kivéve azokat, amelyeknek a fájlban már van saját alkalma. Gépeléskor az app a korábban használt alkalmaidat ajánlja fel. Üresen hagyva nem változtat semmin.</p>`
   },
   nev: {
     cim: 'Név',
@@ -227,7 +240,7 @@ export const SUGO = {
 export const FEJEZETEK = [
   { cim: 'Első lépések', kulcsok: ['belepes', 'telepites', 'offline'] },
   { cim: 'Listák', kulcsok: ['listak', 'uj-lista', 'tagok', 'kilepes-lista'] },
-  { cim: 'Tételek', kulcsok: ['gyors', 'tetel', 'import', 'import-sablon', 'import-kategoria', 'nev', 'mennyiseg', 'kategoria', 'aruhaz', 'alkalom', 'ar', 'megjegyzes', 'link', 'kep', 'megveve', 'fulek'] },
+  { cim: 'Tételek', kulcsok: ['gyors', 'tetel', 'import', 'import-sablon', 'import-word', 'import-alkalom', 'import-kategoria', 'nev', 'mennyiseg', 'kategoria', 'aruhaz', 'alkalom', 'ar', 'megjegyzes', 'link', 'kep', 'megveve', 'fulek'] },
   { cim: 'Nézet és vásárlás', kulcsok: ['szures', 'rendezes', 'osszevonas', 'arak', 'boltmod'] },
   { cim: 'Lista beállításai', kulcsok: ['lista-nev', 'hasznalt-kat', 'sajat-kat', 'lezaras', 'torles'] },
   { cim: 'Admin', kulcsok: ['feherlista', 'admin-kat', 'export'], admin: true },
