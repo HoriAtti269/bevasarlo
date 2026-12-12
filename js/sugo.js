@@ -65,6 +65,23 @@ export const SUGO = {
     szoveg: `<p>Új tételhez koppints a kerek <b>+</b> gombra, meglévőhöz pedig a tétel nevére. Csak a név kötelező, a többi mező kitöltése nem kötelező.</p>
       <p>A <b>Törlés</b> gombbal a tétel kivehető a listáról. A tétel alján látszik, ki vette fel és mikor.</p>`
   },
+  import: {
+    cim: 'Importálás fájlból',
+    szoveg: `<p>Kész listát olvashatsz be Excel (.xlsx), Word (.docx) vagy CSV fájlból. A lista tetején koppints az <b>Importálás</b> gombra, majd a <b>Fájl kiválasztása</b> gombra. Telefonon a Fájlok, az iCloud vagy a Drive felől is választhatsz.</p>
+      <p>Az előnézetben látod, mi kerül fel. A hibás sorok pirossal jelennek meg, ezeket nem lehet felvenni, előbb a fájlban kell kijavítani őket. Amit nem kérsz, abból vedd ki a pipát.</p>
+      <p>Az <b>… tétel felvétele</b> gomb a kijelölt sorokat a te nevedre veszi fel a listára.</p>`
+  },
+  'import-sablon': {
+    cim: 'A fájl felépítése',
+    szoveg: `<p><b>Excel és CSV:</b> az első sorba kerülnek a fejlécek, alá soronként a tételek. A felismert fejlécek: Név, Mennyiség, Mértékegység, Kategória, Áruház, Alkalom, Megjegyzés, Link, Ár. Csak a Név kötelező, az oszlopok sorrendje tetszőleges, a többi oszlopot az app kihagyja.</p>
+      <p><b>Word:</b> ha a dokumentumban ugyanilyen fejlécű táblázat van, azt olvassa be. Ha nincs táblázat, minden nem üres sort egy tétel nevének vesz.</p>
+      <p>A legegyszerűbb a letölthető <b>Excel</b> vagy <b>Word</b> sablont kitölteni. A régi .xls és .doc fájlt előbb mentsd el .xlsx vagy .docx formában.</p>`
+  },
+  'import-kategoria': {
+    cim: 'Ismeretlen kategória a fájlban',
+    szoveg: `<p>Ha a fájlban olyan kategória szerepel, ami még nincs meg, itt dönthetsz róla. <b>Új közös kategória</b>: létrejön, és a család minden tagja látja. <b>Kategória nélkül</b>: a tétel kategória nélkül kerül fel.</p>
+      <p>Az app a meglévő kategóriákat a nevük alapján ismeri fel, a kis- és nagybetű nem számít.</p>`
+  },
   nev: {
     cim: 'Név',
     szoveg: `<p>A tétel neve. Gépeléskor az app felajánlja azokat a neveket, amelyeket te írtál már fel.</p>
@@ -210,7 +227,7 @@ export const SUGO = {
 export const FEJEZETEK = [
   { cim: 'Első lépések', kulcsok: ['belepes', 'telepites', 'offline'] },
   { cim: 'Listák', kulcsok: ['listak', 'uj-lista', 'tagok', 'kilepes-lista'] },
-  { cim: 'Tételek', kulcsok: ['gyors', 'tetel', 'nev', 'mennyiseg', 'kategoria', 'aruhaz', 'alkalom', 'ar', 'megjegyzes', 'link', 'kep', 'megveve', 'fulek'] },
+  { cim: 'Tételek', kulcsok: ['gyors', 'tetel', 'import', 'import-sablon', 'import-kategoria', 'nev', 'mennyiseg', 'kategoria', 'aruhaz', 'alkalom', 'ar', 'megjegyzes', 'link', 'kep', 'megveve', 'fulek'] },
   { cim: 'Nézet és vásárlás', kulcsok: ['szures', 'rendezes', 'osszevonas', 'arak', 'boltmod'] },
   { cim: 'Lista beállításai', kulcsok: ['lista-nev', 'hasznalt-kat', 'sajat-kat', 'lezaras', 'torles'] },
   { cim: 'Admin', kulcsok: ['feherlista', 'admin-kat', 'export'], admin: true },

@@ -1,9 +1,9 @@
 // Service worker: az app héja és a Firebase programkönyvtárak offline is elérhetők
 // Új verzió kiadásakor a VERZIO számot növelni kell, különben a telefon a régit tartja meg.
-const VERZIO = 'bevasarlo-v3';
+const VERZIO = 'bevasarlo-v4';
 const FB = 'https://www.gstatic.com/firebasejs/13.5.0/';
 const HEJ = [
-  './', 'index.html', 'css/style.css', 'js/app.js', 'js/fb.js', 'js/seged.js', 'js/kepek.js', 'js/config.js', 'js/sugo.js',
+  './', 'index.html', 'css/style.css', 'js/app.js', 'js/fb.js', 'js/seged.js', 'js/kepek.js', 'js/config.js', 'js/sugo.js', 'js/import.js',
   'manifest.webmanifest', 'icons/ikon-192.png', 'icons/ikon-512.png', 'icons/apple-touch-icon.png',
   FB + 'firebase-app.js', FB + 'firebase-auth.js', FB + 'firebase-firestore.js'
 ];

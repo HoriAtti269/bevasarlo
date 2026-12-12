@@ -232,3 +232,18 @@ label { position: relative; }
 .mezo > span .sugo-gomb { width: 20px; height: 20px; font-size: 12px; }
 .fulek .sugo-gomb { align-self: center; margin-left: 6px; }
 .lista-link .sugo-ikon + span { flex: 1; }
+
+/* Importálás előnézet */
+.import-ablak .gomb input[type=file] { display: none; }
+.import-osszegzo { margin: 12px 0 6px; font-size: 14px; }
+.import-sorok { display: flex; flex-direction: column; border: 1px solid var(--keret); border-radius: 10px; max-height: 45vh; overflow: auto; margin-top: 6px; }
+.import-sor { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-top: 1px solid #EEF4F0; cursor: pointer; }
+.import-sor:first-child { border-top: 0; }
+.import-sor input { width: 20px; height: 20px; accent-color: var(--zold); flex: none; margin-top: 2px; }
+.import-sor > span { display: flex; flex-direction: column; min-width: 0; }
+.import-sor .nev { font-weight: 600; }
+.import-sor .reszlet { font-size: 13px; color: var(--halvany); overflow-wrap: anywhere; }
+.import-sor.hibas { background: #FDF3F2; cursor: default; }
+.hiba-szoveg { color: var(--piros); font-size: 13px; }
+.import-kat { gap: 8px; flex-wrap: wrap; margin: 4px 0; font-size: 14px; }
+.import-kat select { min-height: 38px; border: 1px solid var(--keret-eros); border-radius: 10px; padding: 0 8px; background: #fff; }

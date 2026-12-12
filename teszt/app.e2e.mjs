@@ -335,7 +335,7 @@ await t('súgó oldal: fejléc gomb, fejezetek, admin fejezet csak adminnak', as
   await lathato(admin, 'h1:has-text("Súgó")');
   const fej = await admin.locator('.sugo-fejezet h2').allInnerTexts();
   elvar(fej.join('|'), 'Első lépések|Listák|Tételek|Nézet és vásárlás|Lista beállításai|Admin|Ha valami nem megy', 'fejezetek');
-  elvar(await admin.locator('.sugo-pont').count(), 35, 'súgópontok száma');
+  elvar(await admin.locator('.sugo-pont').count(), 38, 'súgópontok száma');
   await anna.click('.fejlec .sugo-fej');
   await lathato(anna, 'h1:has-text("Súgó")');
   elvar((await anna.locator('.sugo-fejezet h2').allInnerTexts()).includes('Admin'), false, 'Anna nem látja az Admin fejezetet');
@@ -353,6 +353,70 @@ await t('súgó: „Teljes súgó” gomb az ablakból a súgó oldalra visz', a
   elvar(await admin.locator('dialog[open]').count(), 0, 'ablak bezárult');
   await admin.screenshot({ path: KEPEK + '/sugo-oldal.png' });
   await admin.goBack();
+});
+
+// ---- Importálás fájlból ----
+const IMPORT = join(GYOKER, 'teszt/import');
+await t('import Excelből: előnézet, hibás sorok, ismeretlen kategória, kijelölés', async () => {
+  await lathato(admin, '[data-akcio=import]');
+  await admin.click('[data-akcio=import]');
+  await lathato(admin, 'dialog h2:has-text("Importálás")');
+  await admin.setInputFiles('dialog [data-import-fajl]', join(IMPORT, 'lista.xlsx'));
+  await lathato(admin, '.import-osszegzo');
+  tartalmaz(await szoveg(admin, '.import-osszegzo'), 'Excel · 5 sor · 3 felvehető · 2 hibás', 'összegzés');
+  elvar(await admin.locator('.import-kat').count(), 1, 'egy ismeretlen kategória (Tejtermék = tejtermék)');
+  elvar(await admin.locator('.import-sor.hibas input:checked').count(), 0, 'hibás sor nincs kijelölve');
+  elvar(await admin.locator('dialog [data-import-ok]').innerText(), '3 tétel felvétele', 'gomb felirat');
+  await admin.click('.import-sor:has-text("Bors") input');
+  elvar(await admin.locator('dialog [data-import-ok]').innerText(), '2 tétel felvétele', 'gomb felirat kivétel után');
+  await admin.screenshot({ path: KEPEK + '/import-elonezet.png' });
+  await admin.click('dialog [data-import-ok]');
+  await lathato(admin, '#uzenet:has-text("2 tétel felvéve.")');
+  await admin.click('[data-ful=osszes]');
+  await lathato(admin, '.tetel-test:has-text("Alma")');
+  await lathato(admin, '.csoport-cim:has-text("Tejtermék")'); // az új közös kategória létrejött, a Vaj alatta van
+  tartalmaz(await szoveg(admin, '.kartya:below(.csoport-cim:has-text("Tejtermék"))'), 'Vaj', 'Vaj a Tejtermék alatt');
+  elvar(await admin.locator('.tetel-test:has-text("Bors")').count(), 0, 'Bors nem került fel');
+  elvar(await admin.locator('.tetel-test:has-text("Liszt")').count(), 0, 'hibás Liszt nem került fel');
+});
+await t('import Wordből (sima sorok) „Kategória nélkül” nélkül is: Anna szerkesztőként', async () => {
+  if (!(await anna.locator('h1:has-text("Heti nagybevásárlás")').isVisible())) {
+    await anna.click('.fejlec [data-akcio=menu]');
+    await anna.click('.oldalsav >> text=Heti nagybevásárlás');
+  }
+  await lathato(anna, '[data-akcio=import]');
+  await anna.click('[data-akcio=import]');
+  await anna.setInputFiles('dialog [data-import-fajl]', join(IMPORT, 'sorok.docx'));
+  await lathato(anna, '.import-osszegzo');
+  tartalmaz(await szoveg(anna, '.import-osszegzo'), 'Word sorok · 3 sor · 3 felvehető', 'összegzés');
+  await anna.screenshot({ path: KEPEK + '/import-mobil.png' });
+  await anna.click('dialog [data-import-ok]');
+  await lathato(anna, '#uzenet:has-text("3 tétel felvéve.")');
+  await lathato(admin, '.tetel-test:has-text("Tej 2 liter")'); // az adminnál is azonnal megjelenik
+});
+await t('import: ismeretlen kategória „Kategória nélkül” választással nem hoz létre kategóriát', async () => {
+  await admin.click('[data-akcio=import]');
+  await admin.setInputFiles('dialog [data-import-fajl]', join(IMPORT, 'tabla.docx'));
+  await lathato(admin, '.import-osszegzo');
+  elvar(await admin.locator('.import-kat').count(), 0, 'nincs ismeretlen kategória a táblázatban');
+  await admin.click('dialog [data-import-ok]');
+  await lathato(admin, '#uzenet:has-text("2 tétel felvéve.")');
+  await lathato(admin, '.tetel-test:has-text("Dió")');
+  await admin.click('[data-akcio=import]');
+  await admin.setInputFiles('dialog [data-import-fajl]', join(IMPORT, 'kategoria.csv'));
+  await lathato(admin, '.import-kat:has-text("Háztartás")');
+  await admin.selectOption('dialog [data-ujkat]', 'ures');
+  await admin.click('dialog [data-import-ok]');
+  await lathato(admin, '#uzenet:has-text("1 tétel felvéve.")');
+  await lathato(admin, '.tetel-test:has-text("Szivacs")');
+  elvar(await admin.locator('.csoport-cim:has-text("Háztartás")').count(), 0, 'nem jött létre Háztartás kategória');
+});
+await t('import: régi .xls fájlnál érthető hibaüzenet, nincs felvétel', async () => {
+  await admin.click('[data-akcio=import]');
+  await admin.setInputFiles('dialog [data-import-fajl]', join(IMPORT, 'regi.xls'));
+  await lathato(admin, 'dialog .hiba-szoveg:has-text(".xlsx vagy .docx")');
+  elvar(await admin.locator('dialog [data-import-ok]').isDisabled(), true, 'felvétel gomb tiltva');
+  await admin.click('dialog >> text=Mégse');
 });
 
 // Telepített (főképernyős) app: felugró ablak helyett átirányítással lép be

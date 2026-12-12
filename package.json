@@ -6,6 +6,7 @@
   "scripts": {
     "teszt:seged": "node teszt/seged.test.mjs",
     "teszt:szabalyok": "firebase emulators:exec --only firestore --project demo-bevasarlo \"node teszt/szabalyok.test.mjs\"",
-    "teszt:app": "firebase emulators:exec --only firestore,auth --project csaladi-bevasarlo \"node teszt/app.e2e.mjs\""
+    "teszt:app": "firebase emulators:exec --only firestore,auth --project csaladi-bevasarlo \"node teszt/app.e2e.mjs\"",
+    "teszt:import": "node teszt/import.test.mjs"
   }
 }

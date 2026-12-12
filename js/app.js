@@ -9,6 +9,7 @@ import {
 } from './seged.js';
 import { tomorit } from './kepek.js';
 import { SUGO, FEJEZETEK } from './sugo.js';
+import { fajlBeolvas, sorokEllenoriz } from './import.js';
 
 // ---------------------------------------------------------------------------
 // Állapot
@@ -408,6 +409,7 @@ function listaOldal() {
       <div class="halvany">${l.lezart ? '<span class="jelveny">Lezárva · csak olvasható</span> ' : ''}${esc(SZEREP_NEV[szerep] || '')}${tagSzam > 1 ? ` · ${tagSzam} tag` : ' · csak te látod'}</div>
     </div>
     <div class="fej-gombok">
+      ${irhat ? `<button class="gomb" data-akcio="import" title="Importálás fájlból">${ikon('feltolt')} <span class="csak-asztal">Importálás</span></button>${sugoGomb('import')}` : ''}
       <button class="gomb" data-akcio="bolt-mod">${ikon('kosar')} Bolt-mód</button>${sugoGomb('boltmod')}
       <button class="gomb" data-akcio="beallitasok">${ikon('beallit')} <span class="csak-asztal">Beállítások</span></button>
     </div>
@@ -843,6 +845,143 @@ function pipal(ids, megveve) {
   ir(b.commit());
 }
 
+// ---- Importálás fájlból (Excel / Word / CSV) ----
+function importAblak() {
+  const l = A.lista;
+  if (!l || !irhatok()) return;
+  let sorok = [];             // ellenőrzött sorok + kivalasztva + kategoriaId / ujKat
+  let ujKatok = new Map();    // ismeretlen kategória kulcsa -> { nev, valasztas: 'uj' | 'ures' }
+  let info = null;            // { forma, megjegyzesek }
+  const d = ablak(`<form method="dialog" class="ablak-test import-ablak">
+    <h2>Importálás ${sugoGomb('import')}</h2>
+    <p class="halvany kicsi-szoveg">Excel (.xlsx), Word (.docx) vagy CSV fájlból.
+      Sablon: <a href="sablon/bevasarlo-sablon.xlsx" download>Excel</a> · <a href="sablon/bevasarlo-sablon.docx" download>Word</a> ${sugoGomb('import-sablon')}</p>
+    <label class="gomb">Fájl kiválasztása<input type="file" accept=".xlsx,.docx,.csv,.txt" data-import-fajl hidden></label>
+    <div data-import-elonezet></div>
+    <div class="ablak-lab"><span class="ter"></span>
+      <button value="megse" class="gomb" formnovalidate>Mégse</button>
+      <button value="ok" class="gomb fo" data-import-ok disabled>Felvétel</button></div>
+  </form>`, { szeles: true });
+  const elonezet = d.querySelector('[data-import-elonezet]');
+  const okGomb = d.querySelector('[data-import-ok]');
+
+  // A fájlban lévő kategórianevek: meglévő (közös vagy a lista saját) kategóriához kötjük, a többi „ismeretlen”
+  const kategoriaKeres = (nev) => {
+    const k = kulcs(nev);
+    const sajat = (l.sajatKategoriak || []).find(x => kulcs(x.nev) === k);
+    if (sajat) return sajat.id;
+    const kozos = A.kategoriak.find(x => kulcs(x.nev) === k);
+    return kozos ? kozos.id : null;
+  };
+  const rajzolElonezet = () => {
+    const felveheto = sorok.filter(s => !s.hibak.length).length;
+    const kivalasztott = sorok.filter(s => s.kivalasztva).length;
+    elonezet.innerHTML = `
+      <div class="import-osszegzo">Forrás: <b>${esc(info.forma)}</b> · ${sorok.length} sor · ${felveheto} felvehető${sorok.length - felveheto ? ` · <span class="hiba-szoveg">${sorok.length - felveheto} hibás</span>` : ''}</div>
+      ${info.megjegyzesek.map(m => `<p class="jelveny">${esc(m)}</p>`).join('')}
+      ${ujKatok.size ? `<h3>Új kategóriák ${sugoGomb('import-kategoria')}</h3>${[...ujKatok].map(([k, u]) => `
+        <div class="sor-ter import-kat"><span>„${esc(u.nev)}” még nincs a kategóriák között</span>
+          <select data-ujkat="${esc(k)}" aria-label="${esc(u.nev)}">
+            <option value="uj" ${u.valasztas === 'uj' ? 'selected' : ''}>Új közös kategória</option>
+            <option value="ures" ${u.valasztas === 'ures' ? 'selected' : ''}>Kategória nélkül</option></select></div>`).join('')}` : ''}
+      ${sorok.length ? `<label class="jelolo"><input type="checkbox" data-import-mind ${kivalasztott && kivalasztott === felveheto ? 'checked' : ''} ${felveheto ? '' : 'disabled'}> Mind kijelölése</label>` : ''}
+      <div class="import-sorok">${sorok.map((s, i) => {
+        const reszlet = [
+          s.mennyiseg != null || s.egyseg ? [s.mennyiseg != null ? szam(s.mennyiseg) : '', s.egyseg].filter(Boolean).join(' ') : '',
+          s.kategoria, s.aruhaz, s.alkalom, s.megjegyzes, s.ar != null ? forint(s.ar) : '', s.link ? 'link' : ''
+        ].filter(Boolean).map(esc).join(' · ');
+        return `<label class="import-sor ${s.hibak.length ? 'hibas' : ''}">
+          <input type="checkbox" data-import-sor="${i}" ${s.kivalasztva ? 'checked' : ''} ${s.hibak.length ? 'disabled' : ''}>
+          <span><span class="nev">${esc(s.nev) || '<i>(nincs név)</i>'}</span> <span class="halvany kicsi-szoveg">${esc(s.sorszam)}. sor</span>
+          ${reszlet ? `<span class="reszlet">${reszlet}</span>` : ''}
+          ${s.hibak.length ? `<span class="hiba-szoveg">${s.hibak.map(esc).join(' · ')}</span>` : ''}</span></label>`;
+      }).join('') || '<p class="halvany">A fájlban nem találtam tételt.</p>'}</div>`;
+    okGomb.disabled = !kivalasztott;
+    okGomb.textContent = kivalasztott ? `${kivalasztott} tétel felvétele` : 'Felvétel';
+  };
+
+  d.querySelector('[data-import-fajl]').addEventListener('change', async (e) => {
+    const fajl = e.target.files && e.target.files[0];
+    if (!fajl) return;
+    elonezet.innerHTML = '<p class="halvany">Beolvasás…</p>';
+    okGomb.disabled = true;
+    try {
+      const ered = await fajlBeolvas(fajl);
+      info = { forma: ered.forma, megjegyzesek: ered.megjegyzesek };
+      ujKatok = new Map();
+      sorok = sorokEllenoriz(ered.sorok).map(s => {
+        let kategoriaId = '', ujKat = '';
+        if (s.kategoria) {
+          kategoriaId = kategoriaKeres(s.kategoria) || '';
+          if (!kategoriaId) {
+            ujKat = kulcs(s.kategoria);
+            if (!ujKatok.has(ujKat)) ujKatok.set(ujKat, { nev: s.kategoria.replace(/\s+/g, ' '), valasztas: 'uj' });
+          }
+        }
+        return { ...s, kategoriaId, ujKat, kivalasztva: !s.hibak.length };
+      });
+      rajzolElonezet();
+    } catch (err) {
+      console.warn('Importálási hiba', err);
+      sorok = []; info = null;
+      elonezet.innerHTML = `<p class="hiba-szoveg">${esc(err && err.message || 'A fájl nem olvasható.')}</p>`;
+    }
+    e.target.value = '';
+  });
+  elonezet.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset.importSor !== undefined) sorok[Number(t.dataset.importSor)].kivalasztva = t.checked;
+    else if (t.dataset.importMind !== undefined) sorok.forEach(s => { if (!s.hibak.length) s.kivalasztva = t.checked; });
+    else if (t.dataset.ujkat !== undefined) ujKatok.get(t.dataset.ujkat).valasztas = t.value;
+    rajzolElonezet();
+  });
+
+  d.querySelector('form').addEventListener('submit', (e) => {
+    if (!e.submitter || e.submitter.value !== 'ok') return;
+    const valasztott = sorok.filter(s => s.kivalasztva && !s.hibak.length);
+    if (!valasztott.length) { e.preventDefault(); return; }
+    importFelvesz(l, valasztott, ujKatok);
+  });
+}
+
+async function importFelvesz(l, sorok, ujKatok) {
+  try {
+    // 1. Az új közös kategóriák létrehozása (csak amelyikre „Új közös kategória” a választás és van kijelölt sora)
+    const ujId = new Map();
+    let sorrend = A.kategoriak.reduce((m, k) => Math.max(m, k.sorrend || 0), 0);
+    const b0 = writeBatch(db);
+    for (const [k, u] of ujKatok) {
+      if (u.valasztas !== 'uj' || !sorok.some(s => s.ujKat === k)) continue;
+      const letezo = A.kategoriak.find(x => kulcs(x.nev) === k);
+      if (letezo) { ujId.set(k, letezo.id); continue; }
+      const ref = doc(collection(db, 'kategoriak'));
+      b0.set(ref, { nev: u.nev.slice(0, 60), sorrend: ++sorrend, letrehozta: A.email, letrehoztaNev: A.nev, letrehozvaAt: serverTimestamp() });
+      ujId.set(k, ref.id);
+    }
+    if (ujId.size) await b0.commit();
+    if (ujId.size && tulajdonosVagyok(l) && (l.hasznaltKategoriak || []).length)
+      ir(updateDoc(doc(db, 'listak', l.id), { hasznaltKategoriak: [...new Set([...l.hasznaltKategoriak, ...ujId.values()])], modositvaAt: serverTimestamp() }));
+    // 2. A tételek (egy írási csomagban legfeljebb 400)
+    const adatok = sorok.map(s => ({
+      nev: s.nev, nevKulcs: kulcs(s.nev), mennyiseg: s.mennyiseg, egyseg: s.egyseg,
+      kategoriaId: s.kategoriaId || (s.ujKat && ujId.get(s.ujKat)) || '',
+      aruhaz: s.aruhaz, alkalom: s.alkalom, megjegyzes: s.megjegyzes, link: s.link, ar: s.ar
+    }));
+    for (let i = 0; i < adatok.length; i += 400) {
+      const b = writeBatch(db);
+      adatok.slice(i, i + 400).forEach(a => b.set(doc(collection(db, 'listak', l.id, 'tetelek')), ujTetelAlap(a)));
+      await b.commit();
+    }
+    adatok.forEach(elozmenyMent);
+    if (A.ful === 'megvett') A.ful = 'megveendo';
+    uzenet(`${adatok.length} tétel felvéve.`);
+    rajzol();
+  } catch (err) {
+    console.warn('Importálás: írási hiba', err && err.code);
+    uzenet('Hiba: ' + hibaSzoveg(err));
+  }
+}
+
 // ---- Kép megtekintése ----
 async function kepAblak(tetelId) {
   const t = A.tetelek.find(x => x.id === tetelId);
@@ -1032,6 +1171,7 @@ appEl.addEventListener('click', (e) => {
     case 'ful': A.ful = el.dataset.ful; rajzol(); break;
     case 'szuro-torles': A.szuro = { kat: '', aruhaz: '', alkalom: '' }; rajzol(); break;
     case 'bolt-mod': boltModBe(); break;
+    case 'import': importAblak(); break;
     case 'bolt-ki': boltModKi(); rajzol(); break;
     case 'beallitasok': beallitasAblak(); break;
     case 'szerkeszt': tetelAblak(el.dataset.id); break;
@@ -1106,6 +1246,7 @@ function ikon(n) {
     menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
     plusz: '<path d="M12 5v14M5 12h14"/>',
     beallit: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+    feltolt: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>',
     kosar: '<path d="M3 4h2l2.5 11h11L21 7H7"/><circle cx="9" cy="19" r="1.5"/><circle cx="18" cy="19" r="1.5"/>',
     emberek: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.5 0 4 2 4 5"/>',
     ki: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
