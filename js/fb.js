@@ -7,7 +7,7 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, query, where,
-  writeBatch, serverTimestamp, deleteField, increment
+  writeBatch, serverTimestamp, deleteField, increment, FieldPath
 } from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js';
 import { firebaseConfig } from './config.js';
 
@@ -46,5 +46,5 @@ export const kilepes = () => signOut(auth);
 
 export {
   onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc,
-  onSnapshot, query, where, writeBatch, serverTimestamp, deleteField, increment
+  onSnapshot, query, where, writeBatch, serverTimestamp, deleteField, increment, FieldPath
 };

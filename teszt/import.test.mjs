@@ -155,6 +155,23 @@ await tp('szabad szöveges Word: felismerés kikapcsolva → minden sor szó sze
   elvar(e, [['400 g', '', ''], ['lazac', '', ''], ['1 csokor', '', '']], 'szó szerint');
 });
 
+await tp('sütis Excel → beépített sütis táblázat (betöltés), majd felvétel ugyanazt adja', async () => {
+  const e = await p.evaluate(async () => {
+    const { xlsxRacs } = await import('/js/import.js');
+    const { racsbolTablazat, tablazatTetelek } = await import('/js/tablazat-adat.js');
+    const b = await (await fetch('/teszt/import/privat/suti.xlsx')).arrayBuffer();
+    const { racs, lapNev } = await xlsxRacs(b);
+    const t = racsbolTablazat(racs);
+    const tt = tablazatTetelek(t);
+    return { lapNev, tipus: t.tipus, b1: t.fo['0_1'], egyeb0: t.egyeb['0_0'], megj: t.megjegyzesek,
+      liszt: tt.sorok.find(s => s.nev === 'liszt'), egyebDb: tt.sorok.filter(s => s.blokk === 'Egyéb').length };
+  });
+  elvar([e.lapNev, e.tipus, e.b1, e.egyeb0], ['2026', 'suti', 'liszt', 'fahéj'], 'alap');
+  elvar([e.liszt.mennyiseg, e.liszt.egyseg], ['551', 'db'], 'liszt (mértékegység sor nélkül db – figyelmeztetés van róla)');
+  elvar(e.megj.some(m => m.startsWith('Nem volt mértékegység sor')), true, 'mértékegység megjegyzés');
+  elvar(e.egyebDb, 16, 'Egyéb tételek');
+});
+
 console.log(`\n${ok} sikeres, ${hibas} hibás`);
 await bongeszo.close(); szerver.close();
 process.exit(hibas ? 1 : 0);

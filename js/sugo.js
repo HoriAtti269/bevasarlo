@@ -95,6 +95,51 @@ export const SUGO = {
     cim: 'Alkalom mindegyikhez',
     szoveg: `<p>Ha kitöltöd, minden felvett tétel ezt az alkalmat kapja, kivéve azokat, amelyeknek a fájlban már van saját alkalma. Gépeléskor az app a korábban használt alkalmaidat ajánlja fel. Üresen hagyva nem változtat semmin.</p>`
   },
+  // ---- Táblázatok ----
+  tablazatok: {
+    cim: 'Táblázatok',
+    szoveg: `<p>Minden listához tartozhat egy vagy több táblázat, amit úgy lehet kitölteni, mint egy Excel-táblázatot. A lista tetején a <b>Táblázatok</b> gomb mutatja a meglévőket, itt lehet újat is létrehozni.</p>
+      <p>A táblázatot ugyanazok látják és szerkeszthetik, akik a listát. Minden változás azonnal mentődik, és a többiek is rögtön látják.</p>
+      <p>A táblázatban lévő tételek csak akkor kerülnek fel a listára, amikor a <b>Felvétel a listára</b> gombot megnyomod.</p>`
+  },
+  'tablazat-szerkesztes': {
+    cim: 'A táblázat kezelése',
+    szoveg: `<ul><li><b>Kattintás</b> egy cellára, aztán <b>gépelés</b>: a cella új tartalma.</li>
+      <li><b>Enter</b>: mentés, és lépés lefelé. <b>Tab</b>: mentés, és lépés jobbra. <b>Nyilak</b>: mozgás.</li>
+      <li><b>F2</b> vagy <b>dupla kattintás</b>: a cella javítása a meglévő szöveg megtartásával. <b>Esc</b>: a javítás elvetése.</li>
+      <li><b>Delete</b>: a kijelölt cellák törlése.</li>
+      <li><b>Shift + nyilak</b> vagy <b>egérhúzás</b>: több cella kijelölése. A sor számára vagy az oszlop fejlécére kattintva az egész sor vagy oszlop kijelölődik.</li>
+      <li><b>Ctrl+C</b>, <b>Ctrl+X</b>, <b>Ctrl+V</b>: másolás, kivágás, beillesztés. Excelből és Google Táblázatokból is lehet egyszerre több cellát bemásolni.</li>
+      <li><b>Ctrl+Z</b>: visszavonás, <b>Ctrl+Y</b>: újra.</li></ul>
+      <p>Mac gépen a Ctrl helyett a Cmd billentyű működik. A <b>Sor beszúrása</b> a kijelölt sor fölé szúr be, a <b>Sor törlése</b> a kijelölt sorokat törli. Telefonon a kijelölt cellára még egyszer koppintva lehet írni.</p>`
+  },
+  'tablazat-suti': {
+    cim: 'Sütis táblázat',
+    szoveg: `<p>A <b>Lista-táblázat</b> soronként egy tételt tartalmaz, kötött oszlopokkal (név, mennyiség, mértékegység, áruház, kategória, alkalom, megjegyzés).</p>
+      <p>A <b>Sütis táblázat</b> felső részében az első sorba a hozzávalók kerülnek, alá a mértékegységük, a további sorokba pedig a sütemények, mindegyik mellé a szükséges mennyiségek. Az <b>Összesen</b> sort az app maga számolja hozzávalónként, ezt nem kell kitölteni.</p>
+      <p>Ahol nincs mértékegység, ott darabnak veszi. A narancs cella nem szám, ezt az összesítés kihagyja. Az <b>Oszlop beszúrása</b> és <b>Oszlop törlése</b> gombbal hozzávaló vehető fel vagy törölhető.</p>`
+  },
+  'tablazat-egyeb': {
+    cim: 'Egyéb – amit még venni kell',
+    szoveg: `<p>A sütis táblázat alsó része egy egyszerű lista: soronként egy tétel, mellette a mennyiség, hogy <b>hol</b> kell megvenni, és megjegyzés.</p>
+      <p>A mennyiséghez írhatsz számot (ez darab lesz) vagy számot mértékegységgel. Ha nem szám, a megjegyzésbe kerül. Excelből vagy Google Táblázatokból több sort egyszerre is be lehet ide másolni.</p>`
+  },
+  'tablazat-felvetel': {
+    cim: 'Felvétel a listára',
+    szoveg: `<p>A gomb előnézetet nyit a táblázat tételeivel, ugyanúgy, mint a fájlból importálás. Amit nem kérsz, abból vedd ki a pipát.</p>
+      <p>Sütis táblázatnál hozzávalónként az Összesen mennyiség kerül fel, a megjegyzésbe pedig az, hogy melyik süteménybe mennyi kell. Az Egyéb rész tételei külön blokkban látszanak.</p>
+      <p>A már felvett sorokat a táblázat <b>✓</b> jellel mutatja. A következő felvételnél ezek nincsenek kijelölve. Ha egy felvett sor azóta módosult, <b>✎</b> jelet kap, és az előnézetben kijelölve, a korábbi értékkel együtt jelenik meg.</p>`
+  },
+  'tablazat-excel': {
+    cim: 'Excel betöltése és letöltése',
+    szoveg: `<p><b>Betöltés Excelből:</b> egy .xlsx fájlból új táblázat készül. Az app azt a munkalapot olvassa, amelyik mentéskor ki volt választva. Ha a munkalapon sütemény-táblázat van Összesen sorral, sütis táblázat lesz belőle, egyébként a fejlécek neve alapján lista-táblázat.</p>
+      <p><b>Letöltés .xlsx:</b> a táblázat Excel-fájlként letölthető. A sütis táblázatban az Összesen sor képletként kerül bele.</p>`
+  },
+  'tablazat-masolat': {
+    cim: 'Táblázat másolása',
+    szoveg: `<p>A táblázatról másolat készíthető ugyanahhoz vagy egy másik nyitott listához. Lezárt listán lévő táblázatról is lehet másolatot készíteni.</p>
+      <p><b>Mennyiségek nélkül</b> bejelölve a sorok és az oszlopok megmaradnak, csak a mennyiségek ürülnek ki. Így egy korábbi táblázatból új kezdhető.</p>`
+  },
   nev: {
     cim: 'Név',
     szoveg: `<p>A tétel neve. Gépeléskor az app felajánlja azokat a neveket, amelyeket te írtál már fel.</p>
@@ -241,6 +286,7 @@ export const FEJEZETEK = [
   { cim: 'Első lépések', kulcsok: ['belepes', 'telepites', 'offline'] },
   { cim: 'Listák', kulcsok: ['listak', 'uj-lista', 'tagok', 'kilepes-lista'] },
   { cim: 'Tételek', kulcsok: ['gyors', 'tetel', 'import', 'import-sablon', 'import-word', 'import-alkalom', 'import-kategoria', 'nev', 'mennyiseg', 'kategoria', 'aruhaz', 'alkalom', 'ar', 'megjegyzes', 'link', 'kep', 'megveve', 'fulek'] },
+  { cim: 'Táblázatok', kulcsok: ['tablazatok', 'tablazat-szerkesztes', 'tablazat-suti', 'tablazat-egyeb', 'tablazat-felvetel', 'tablazat-excel', 'tablazat-masolat'] },
   { cim: 'Nézet és vásárlás', kulcsok: ['szures', 'rendezes', 'osszevonas', 'arak', 'boltmod'] },
   { cim: 'Lista beállításai', kulcsok: ['lista-nev', 'hasznalt-kat', 'sajat-kat', 'lezaras', 'torles'] },
   { cim: 'Admin', kulcsok: ['feherlista', 'admin-kat', 'export'], admin: true },

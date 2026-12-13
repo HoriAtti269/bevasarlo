@@ -128,6 +128,27 @@ service cloud.firestore {
         allow delete: if irhat() || tulajdonosa();
       }
 
+      // Beépített táblázatok (lista-táblázat és sütis táblázat). A cellák térképben: „sor_oszlop” → szöveg.
+      function tablazatOk(d) {
+        return d.keys().hasOnly(['nev', 'tipus', 'fo', 'egyeb', 'felvett', 'letrehozta', 'letrehoztaNev',
+                                 'letrehozvaAt', 'modositvaAt', 'modositottaNev'])
+          && nemUres(d.nev, 100)
+          && d.tipus in ['lista', 'suti']
+          && d.fo is map && d.fo.size() <= 6000
+          && d.egyeb is map && d.egyeb.size() <= 2000
+          && d.felvett is map && d.felvett.size() <= 1000
+          && szoveg(d.letrehoztaNev, 80) && szoveg(d.modositottaNev, 80);
+      }
+      match /tablazatok/{tbid} {
+        allow read: if olvashat();
+        allow create: if irhat() && tablazatOk(request.resource.data)
+          && request.resource.data.letrehozta == en();
+        allow update: if irhat() && tablazatOk(request.resource.data)
+          && request.resource.data.letrehozta == resource.data.letrehozta
+          && request.resource.data.tipus == resource.data.tipus;
+        allow delete: if irhat() || tulajdonosa();
+      }
+
       // Nagy kép külön dokumentumban, hogy a lista betöltésekor ne jöjjön le minden kép
       match /kepek/{tid} {
         allow read: if olvashat();

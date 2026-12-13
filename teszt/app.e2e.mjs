@@ -32,7 +32,8 @@ await env.withSecurityRulesDisabled(async (c) => {
 // Az emulátor itt a valódi firestore.rules szabályokkal fut
 await env.cleanup();
 
-const bongeszo = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+// UTF-8 nyelvi beállítás nélkül a Chrome az ékezetes letöltési fájlnevet „download”-ra cseréli (a valódi gépeken van ilyen beállítás)
+const bongeszo = await chromium.launch({ executablePath: '/usr/bin/google-chrome', env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
 let ok = 0, hibas = 0;
 const hibak = [];
 const oldalak = [];
@@ -335,8 +336,8 @@ await t('súgó oldal: fejléc gomb, fejezetek, admin fejezet csak adminnak', as
   await admin.click('.fejlec .sugo-fej');
   await lathato(admin, 'h1:has-text("Súgó")');
   const fej = await admin.locator('.sugo-fejezet h2').allInnerTexts();
-  elvar(fej.join('|'), 'Első lépések|Listák|Tételek|Nézet és vásárlás|Lista beállításai|Admin|Ha valami nem megy', 'fejezetek');
-  elvar(await admin.locator('.sugo-pont').count(), 40, 'súgópontok száma');
+  elvar(fej.join('|'), 'Első lépések|Listák|Tételek|Táblázatok|Nézet és vásárlás|Lista beállításai|Admin|Ha valami nem megy', 'fejezetek');
+  elvar(await admin.locator('.sugo-pont').count(), 47, 'súgópontok száma');
   await anna.click('.fejlec .sugo-fej');
   await lathato(anna, 'h1:has-text("Súgó")');
   elvar((await anna.locator('.sugo-fejezet h2').allInnerTexts()).includes('Admin'), false, 'Anna nem látja az Admin fejezetet');
@@ -459,6 +460,167 @@ await t('import: régi .xls fájlnál érthető hibaüzenet, nincs felvétel', a
   await lathato(admin, 'dialog .hiba-szoveg:has-text(".xlsx vagy .docx")');
   elvar(await admin.locator('dialog [data-import-ok]').isDisabled(), true, 'felvétel gomb tiltva');
   await admin.click('dialog >> text=Mégse');
+});
+
+// ---- Beépített táblázatok ----
+const fo = (r, c) => `[data-hely=fo] td[data-r="${r}"][data-c="${c}"]`;
+const egy = (r, c) => `[data-hely=egyeb] td[data-r="${r}"][data-c="${c}"]`;
+const cella = async (p, sel) => (await p.locator(sel).innerText()).trim();
+const beilleszt = (p, szoveg) => p.evaluate((sz) => { const dt = new DataTransfer(); dt.setData('text/plain', sz);
+  document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }, szoveg);
+const osszesen = async (p, c) => (await p.locator(`[data-hely=fo] tfoot td:nth-of-type(${c + 1})`).innerText()).replace(/\s+/g, ' ').trim();
+let tablaUrl = '';
+await t('táblázat: új sütis táblázat a Táblázatok ablakból', async () => {
+  if (!(await admin.locator('h1:has-text("Heti nagybevásárlás")').isVisible())) await admin.click('.oldalsav >> text=Heti nagybevásárlás');
+  await admin.click('[data-akcio=tablazatok]');
+  await lathato(admin, 'dialog h2:has-text("Táblázatok")');
+  tartalmaz(await szoveg(admin, 'dialog .tabla-lista'), 'még nincs táblázat', 'üres lista');
+  await admin.click('dialog [data-uj-tabla]'); // név nélkül nem engedi
+  await lathato(admin, '#uzenet:has-text("Adj nevet")');
+  await admin.fill('dialog [data-uj-tabla-nev]', 'Karácsonyi sütik');
+  await admin.check('dialog [name=tipus][value=suti]');
+  await admin.click('dialog [data-uj-tabla]');
+  await lathato(admin, 'h1:has-text("Karácsonyi sütik")');
+  await lathato(admin, '[data-hely=fo] table.racs');
+  await lathato(admin, '[data-hely=egyeb] table.racs');
+  tablaUrl = admin.url();
+  tartalmaz(await cella(admin, fo(0, 0)), 'Hozzávaló', 'fix felirat');
+});
+await t('táblázat: gépelés, Tab, Enter, mértékegység sor, automatikus Összesen', async () => {
+  await admin.click(fo(0, 1)); await admin.keyboard.type('liszt'); await admin.keyboard.press('Tab');
+  await admin.keyboard.type('tojás'); await admin.keyboard.press('Enter');
+  await admin.click(fo(1, 1)); await admin.keyboard.type('dkg'); await admin.keyboard.press('Enter');
+  await admin.click(fo(2, 0));
+  for (const [x, utana] of [['linzer', 'Tab'], ['50', 'Tab'], ['2', 'Enter']]) { await admin.keyboard.type(x); await admin.keyboard.press(utana); }
+  await admin.click(fo(3, 0));
+  for (const [x, utana] of [['zserbó', 'Tab'], ['25,5', 'Tab'], ['3', 'Enter']]) { await admin.keyboard.type(x); await admin.keyboard.press(utana); }
+  elvar(await cella(admin, fo(0, 2)), 'tojás', 'Tab után jobbra írt');
+  elvar(await cella(admin, fo(3, 1)), '25,5', 'zserbó liszt');
+  elvar(await osszesen(admin, 1), '75,5 dkg', 'liszt összesen');
+  elvar(await osszesen(admin, 2), '5', 'tojás összesen');
+  await lathato(admin, '[data-mentes]:has-text("Mentve")');
+});
+await t('táblázat: nyilak, F2 javítás, Esc elvetés, nem szám cella jelzése', async () => {
+  await admin.click(fo(2, 1));
+  await admin.keyboard.press('ArrowRight'); await admin.keyboard.press('ArrowLeft');
+  await admin.keyboard.press('F2'); await admin.keyboard.type('0'); await admin.keyboard.press('Escape');
+  elvar(await cella(admin, fo(2, 1)), '50', 'Esc után változatlan');
+  await admin.keyboard.press('F2'); await admin.keyboard.press('Backspace'); await admin.keyboard.press('Backspace');
+  await admin.keyboard.type('48'); await admin.keyboard.press('Enter');
+  elvar(await cella(admin, fo(2, 1)), '48', 'F2 javítás');
+  elvar(await osszesen(admin, 1), '73,5 dkg', 'új összesen');
+  await admin.click(fo(2, 3)); await admin.keyboard.type('kb'); await admin.keyboard.press('Enter');
+  await lathato(admin, fo(2, 3) + '.nem-szam');
+  await admin.click(fo(2, 3)); await admin.keyboard.press('Delete');
+  elvar(await admin.locator(fo(2, 3) + '.nem-szam').count(), 0, 'törlés után nincs jelzés');
+});
+await t('táblázat: Ctrl+C a vágólapra, beillesztés Excel-formában az Egyéb részbe', async () => {
+  await admin.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://localhost:5055' });
+  await admin.click(fo(2, 0)); await admin.keyboard.press('Shift+ArrowRight'); await admin.keyboard.press('Shift+ArrowDown');
+  await admin.keyboard.press('Control+c');
+  elvar(await admin.evaluate(() => navigator.clipboard.readText()), 'linzer\t48\nzserbó\t25,5', 'vágólap');
+  await admin.click(egy(0, 0));
+  await beilleszt(admin, 'fahéj\t1 cs\tSpar\r\nvaníliás cukor\t10\tTesco\r\n');
+  elvar(await cella(admin, egy(1, 0)), 'vaníliás cukor', 'beillesztett név');
+  elvar(await cella(admin, egy(1, 2)), 'Tesco', 'beillesztett Hol');
+  // Ctrl+V a saját másolásból (valódi vágólap)
+  await admin.click(egy(3, 0)); await admin.keyboard.press('Control+v');
+  elvar(await cella(admin, egy(4, 0)), 'zserbó', 'Ctrl+V');
+  await admin.keyboard.press('Control+z');
+  elvar(await cella(admin, egy(4, 0)), '', 'Ctrl+Z visszavonta');
+  await admin.keyboard.press('Control+y');
+  elvar(await cella(admin, egy(4, 0)), 'zserbó', 'Ctrl+Y újra');
+  await admin.keyboard.press('Control+z');
+});
+await t('táblázat: sor beszúrása és törlése, visszavonás gombbal', async () => {
+  await admin.click(fo(2, 0));
+  await admin.click('[data-tabla=sor-be]');
+  elvar(await cella(admin, fo(3, 0)), 'linzer', 'linzer lejjebb került');
+  elvar(await cella(admin, fo(2, 0)), '', 'üres sor');
+  await admin.click('[data-tabla=vissza]');
+  elvar(await cella(admin, fo(2, 0)), 'linzer', 'visszavonva');
+  await admin.click(fo(1, 0)); await admin.click('[data-tabla=sor-ki]');
+  await lathato(admin, '#uzenet:has-text("nem törölhető")');
+});
+await t('táblázat: Anna (mobil) élőben látja, és ő is szerkeszthet', async () => {
+  await anna.goto(tablaUrl);
+  await lathato(anna, fo(2, 0) + ':has-text("linzer")');
+  await anna.click(egy(2, 0)); await anna.click(egy(2, 0)); // második koppintás: javítás
+  await anna.keyboard.type('mák'); await anna.keyboard.press('Enter');
+  await lathato(admin, egy(2, 0) + ':has-text("mák")');
+  await anna.screenshot({ path: KEPEK + '/tabla-mobil.png' });
+  const kilog = await anna.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  elvar(kilog <= 1, true, 'mobilon nincs vízszintes kilógás: ' + kilog);
+});
+await t('táblázat: Felvétel a listára → ✓ jelek, második felvételnél csak a módosult', async () => {
+  await admin.screenshot({ path: KEPEK + '/tabla-suti.png' });
+  await admin.click('[data-tabla=felvetel]');
+  await lathato(admin, 'dialog h2:has-text("Felvétel a listára")');
+  tartalmaz(await szoveg(admin, '.import-osszegzo'), 'Sütis táblázat · Karácsonyi sütik · 5 sor · 5 felvehető', 'összegzés');
+  tartalmaz(await szoveg(admin, '.import-sor:has-text("liszt")'), '73,5 dkg', 'liszt');
+  tartalmaz(await szoveg(admin, '.import-sor:has-text("tojás")'), '5 db', 'tojás db');
+  tartalmaz(await szoveg(admin, '.import-sor:has-text("fahéj")'), 'Spar', 'Hol → áruház');
+  await admin.screenshot({ path: KEPEK + '/tabla-felvetel.png' });
+  await admin.click('dialog [data-import-ok]');
+  await lathato(admin, '#uzenet:has-text("5 tétel felvéve.")');
+  await lathato(admin, '[data-hely=fo] tfoot .felvett-jel');
+  elvar(await admin.locator('.felvett-jel:not(.modosult)').count(), 5, '5 ✓ jel');
+  await admin.click(fo(2, 1)); await admin.keyboard.type('50'); await admin.keyboard.press('Enter');
+  await lathato(admin, '[data-hely=fo] tfoot .felvett-jel.modosult');
+  await admin.click('[data-tabla=felvetel]');
+  await lathato(admin, '.import-osszegzo');
+  elvar(await admin.locator('dialog [data-import-ok]').innerText(), '1 tétel felvétele', 'csak a módosult van kijelölve');
+  tartalmaz(await szoveg(admin, '.import-sor:has-text("liszt")'), 'korábban: 73,5 dkg', 'korábbi érték');
+  tartalmaz(await szoveg(admin, '.import-sor:has-text("tojás")'), 'Már felvéve', 'változatlan jelzés');
+  await admin.click('dialog >> text=Mégse');
+  await admin.goto(tablaUrl.replace(/\/t\/.*$/, ''));
+  await lathato(admin, '.tetel-test:has-text("liszt")');
+  await lathato(admin, '[data-akcio=tablazatok] .szamlalo:has-text("1")');
+});
+let letoltott = '';
+await t('táblázat: letöltés .xlsx, majd betöltés Excelből új táblázatba', async () => {
+  await admin.goto(tablaUrl);
+  await lathato(admin, '[data-tabla=letoltes]');
+  const [dl] = await Promise.all([admin.waitForEvent('download'), admin.click('[data-tabla=letoltes]')]);
+  elvar(dl.suggestedFilename(), 'Karácsonyi sütik.xlsx', 'fájlnév');
+  letoltott = KEPEK + '/karacsonyi-sutik.xlsx';
+  await dl.saveAs(letoltott);
+  await admin.click('a.vissza-link');
+  await admin.click('[data-akcio=tablazatok]');
+  await admin.setInputFiles('dialog [data-tabla-betolt]', letoltott);
+  await lathato(admin, 'h1:has-text("karacsonyi-sutik")');
+  await lathato(admin, 'dialog h2:has-text("Betöltve: Sütis táblázat")');
+  await admin.click('dialog >> text=Rendben');
+  await lathato(admin, fo(3, 0) + ':has-text("zserbó")');
+  elvar(await osszesen(admin, 1), '75,5 dkg', 'betöltött összesen');
+  elvar(await cella(admin, egy(0, 2)), 'Spar', 'Egyéb Hol');
+});
+await t('táblázat: másolat mennyiségek nélkül, majd törlés', async () => {
+  await admin.click('[data-tabla=masolat]');
+  await admin.fill('dialog [name=nev]', 'Sütik 2027');
+  await admin.click('dialog >> text=Másolat készítése');
+  await lathato(admin, 'h1:has-text("Sütik 2027")');
+  elvar(await cella(admin, fo(2, 0)), 'linzer', 'sütemény maradt');
+  elvar(await cella(admin, fo(1, 1)), 'dkg', 'mértékegység maradt');
+  elvar(await cella(admin, fo(2, 1)), '', 'mennyiség üres');
+  elvar(await cella(admin, egy(0, 0)), 'fahéj', 'Egyéb név maradt');
+  elvar(await cella(admin, egy(0, 1)), '', 'Egyéb mennyiség üres');
+  await admin.click('[data-tabla=torles]');
+  await lathato(admin, 'h1:has-text("Heti nagybevásárlás")');
+  await lathato(admin, '[data-akcio=tablazatok] .szamlalo:has-text("2")');
+});
+await t('táblázat: lista-táblázat és felvétel („2 kg” szétválik)', async () => {
+  await admin.click('[data-akcio=tablazatok]');
+  await admin.fill('dialog [data-uj-tabla-nev]', 'Hétvége');
+  await admin.click('dialog [data-uj-tabla]');
+  await lathato(admin, '[data-hely=fo] th:has-text("Mértékegység")');
+  await admin.click(fo(0, 0));
+  for (const [x, utana] of [['Körte', 'Tab'], ['2 kg', 'Tab'], ['', 'Tab'], ['Piac', 'Enter']]) { if (x) await admin.keyboard.type(x); await admin.keyboard.press(utana); }
+  await admin.click('[data-tabla=felvetel]');
+  tartalmaz(await szoveg(admin, '.import-sor:has-text("Körte")'), '2 kg · Piac', 'körte');
+  await admin.click('dialog [data-import-ok]');
+  await lathato(admin, '#uzenet:has-text("1 tétel felvéve.")');
+  await lathato(admin, '[data-hely=fo] th.sorfej .felvett-jel');
 });
 
 // Telepített (főképernyős) app: felugró ablak helyett átirányítással lép be

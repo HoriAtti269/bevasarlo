@@ -253,3 +253,53 @@ label { position: relative; }
 .import-alkalom > span { display: flex; align-items: center; gap: 6px; }
 .import-kat { gap: 8px; flex-wrap: wrap; margin: 4px 0; font-size: 14px; }
 .import-kat select { min-height: 38px; border: 1px solid var(--keret-eros); border-radius: 10px; padding: 0 8px; background: #fff; }
+
+/* Beépített táblázatok */
+.fej-gombok { flex-wrap: wrap; align-items: center; }
+.tartalom.szeles { max-width: none; }
+.tabla-lista { display: flex; flex-direction: column; border: 1px solid var(--keret); border-radius: 10px; margin: 8px 0 4px; }
+.tabla-sor { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid #EEF4F0; flex-wrap: wrap; }
+.tabla-sor:first-child { border-top: 0; }
+.tabla-sor a { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; flex: 1; min-width: 160px; }
+.tabla-sor .halvany { flex: 2; }
+.radio-sor { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.tabla-fej .vissza-link { font-size: 13px; text-decoration: none; }
+.tabla-fej h1 { display: flex; align-items: center; gap: 4px; }
+.kicsi-ikon { width: 34px; height: 34px; font-size: 16px; color: var(--halvany); }
+.tabla-eszkoztar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 4px 0 12px; }
+.tabla-eszkoztar .valaszto { width: 1px; height: 24px; background: var(--keret); margin: 0 4px; }
+.tabla-cim { font-size: 16px; margin: 18px 0 6px; display: flex; align-items: center; gap: 6px; }
+.tabla-tipp { margin-top: 10px; }
+.racs-doboz { position: relative; overflow: auto; max-height: 70vh; border: 1px solid var(--keret-eros); border-radius: 8px; background: #fff; }
+.racs { border-collapse: separate; border-spacing: 0; font-size: 14px; min-width: 100%; user-select: none; -webkit-user-select: none; }
+.racs th, .racs td { border-right: 1px solid #E3ECE6; border-bottom: 1px solid #E3ECE6; padding: 0 6px; height: 30px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.racs td { min-width: 90px; cursor: cell; background: #fff; scroll-margin-top: 34px; scroll-margin-left: 46px; scroll-margin-bottom: 34px; }
+.racs td.szam { text-align: right; font-variant-numeric: tabular-nums; }
+.racs thead th { position: sticky; top: 0; z-index: 2; background: var(--zold-hatter); color: var(--halvany); font-size: 12px; font-weight: 700; text-align: center; cursor: pointer; }
+.racs th.sorfej { position: sticky; left: 0; z-index: 1; background: var(--zold-hatter); color: var(--halvany); font-size: 12px; font-weight: 600;
+  text-align: right; min-width: 40px; width: 40px; cursor: pointer; }
+.racs thead th.sarok { left: 0; z-index: 3; }
+.racs th.jelolt { background: var(--zold-halvany); color: var(--zold-sotet); }
+.racs td.kijelolt { background: #E8F3EC; }
+.racs td.aktiv { outline: 2px solid var(--zold); outline-offset: -2px; }
+.racs td.zart { background: #F6F8F7; cursor: default; }
+.racs td.felirat { color: var(--halvany); font-style: italic; font-size: 12px; }
+.lista-racs td:first-of-type { min-width: 180px; }
+.lista-racs td { min-width: 110px; }
+.suti-racs td.fej-sor { background: var(--zold-halvany); font-weight: 700; color: var(--zold-sotet); }
+.suti-racs td.egyseg-sor { background: var(--narancs-hatter); color: var(--narancs-szoveg); }
+.suti-racs td.suti-nev { min-width: 170px; font-weight: 600; }
+.suti-racs td.kijelolt.fej-sor, .suti-racs td.kijelolt.egyseg-sor { filter: brightness(.95); }
+.racs td.nem-szam { background: var(--narancs-hatter); color: var(--narancs-szoveg); }
+.racs tfoot td, .racs tfoot th { position: sticky; bottom: 0; background: #EDF5F0; font-weight: 700; color: var(--zold-sotet); border-top: 2px solid var(--zold); }
+.racs tfoot th { left: 0; z-index: 2; }
+.racs tfoot td.figyelmeztet { color: var(--narancs-szoveg); background: var(--narancs-hatter); }
+.felvett-jel { display: inline-block; margin-left: 4px; color: var(--zold); font-weight: 700; }
+.felvett-jel.modosult { color: var(--narancs-szoveg); }
+.racs-bevitel { position: absolute; left: 0; top: 0; width: 90px; height: 30px; opacity: 0; pointer-events: none; z-index: 4; border: 2px solid var(--zold);
+  border-radius: 0; padding: 0 5px; font: inherit; font-size: 14px; background: #fff; color: var(--szoveg); outline: none; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+.racs-bevitel.szerkeszt { opacity: 1; pointer-events: auto; }
+.import-jelzes { align-self: flex-start; margin-top: 2px; background: var(--zold-halvany); color: var(--zold-sotet); }
+.import-jelzes.modosult { background: var(--narancs-hatter); color: var(--narancs-szoveg); }
+@media (max-width: 800px) { .racs-doboz { max-height: 60vh; } .racs td { min-width: 80px; } }

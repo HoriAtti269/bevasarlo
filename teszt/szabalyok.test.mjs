@@ -98,11 +98,31 @@ await t('a tulajdonos nem adhatja át a tulajdont', () => assertFails(updateDoc(
 await t('Bence feltölt egy nagy képet', () => assertSucceeds(setDoc(doc(ki(BENCE), 'listak', 'heti', 'kepek', 't1'), { adat: 'data:image/jpeg;base64,AAAA' })));
 await t('túl nagy kép tiltva', () => assertFails(setDoc(doc(ki(BENCE), 'listak', 'heti', 'kepek', 't1'), { adat: 'x'.repeat(900001) })));
 
+// ---- Beépített táblázatok ----
+const tabla = (email, extra = {}) => ({ nev: 'Karácsonyi sütik', tipus: 'suti', fo: { '0_1': 'liszt', '2_0': 'linzer', '2_1': '50' }, egyeb: {}, felvett: {},
+  letrehozta: email, letrehoztaNev: 'X', letrehozvaAt: serverTimestamp(), modositvaAt: serverTimestamp(), modositottaNev: 'X', ...extra });
+await t('Bence (szerkesztő) táblázatot hoz létre', () => assertSucceeds(setDoc(doc(ki(BENCE), 'listak', 'heti', 'tablazatok', 'tb1'), tabla(BENCE))));
+await t('táblázat más nevében tiltva', () => assertFails(setDoc(doc(ki(BENCE), 'listak', 'heti', 'tablazatok', 'tb2'), tabla(ANNA))));
+await t('ismeretlen táblázat-típus tiltva', () => assertFails(setDoc(doc(ki(BENCE), 'listak', 'heti', 'tablazatok', 'tb3'), tabla(BENCE, { tipus: 'mas' }))));
+await t('Anna egy cellát módosít (mezőnként)', () => assertSucceeds(updateDoc(doc(ki(ANNA), 'listak', 'heti', 'tablazatok', 'tb1'), { 'fo.2_1': '60', modositottaNev: 'Anna' })));
+await t('a táblázat típusa nem változtatható', () => assertFails(updateDoc(doc(ki(ANNA), 'listak', 'heti', 'tablazatok', 'tb1'), { tipus: 'lista' })));
+await t('a létrehozó nem írható át', () => assertFails(updateDoc(doc(ki(ANNA), 'listak', 'heti', 'tablazatok', 'tb1'), { letrehozta: ANNA })));
+await t('ismeretlen mező a táblázatban tiltva', () => assertFails(updateDoc(doc(ki(ANNA), 'listak', 'heti', 'tablazatok', 'tb1'), { titkos: 1 })));
+await t('túl sok felvett-jelölés tiltva', () => assertFails(updateDoc(doc(ki(ANNA), 'listak', 'heti', 'tablazatok', 'tb1'),
+  { felvett: Object.fromEntries(Array.from({ length: 1001 }, (_, i) => ['k' + i, 'x'])) })));
+await t('idegen nem olvashatja a táblázatot', () => assertFails(getDoc(doc(ki(IDEGEN), 'listak', 'heti', 'tablazatok', 'tb1'))));
+await t('Anna listaszerepe: admin vissza olvasóra', () => assertSucceeds(updateDoc(doc(ki(ANNA), 'listak', 'heti'),
+  { tagok: { [ANNA]: 'tulajdonos', [BENCE]: 'szerkeszto', [ADMIN]: 'olvaso' } })));
+await t('olvasó látja a táblázatot', () => assertSucceeds(getDoc(doc(ki(ADMIN), 'listak', 'heti', 'tablazatok', 'tb1'))));
+await t('olvasó nem szerkesztheti a táblázatot', () => assertFails(updateDoc(doc(ki(ADMIN), 'listak', 'heti', 'tablazatok', 'tb1'), { 'fo.3_0': 'x' })));
+await t('olvasó nem törölheti a táblázatot', () => assertFails(deleteDoc(doc(ki(ADMIN), 'listak', 'heti', 'tablazatok', 'tb1'))));
+
 // ---- Lezárás ----
 await t('Anna lezárja a listát', () => assertSucceeds(updateDoc(doc(ki(ANNA), 'listak', 'heti'), { lezart: true, modositvaAt: serverTimestamp() })));
 await t('lezárt listán Bence nem szerkeszthet', () => assertFails(updateDoc(doc(ki(BENCE), 'listak', 'heti', 'tetelek', 't1'), { nev: 'Más' })));
 await t('lezárt listán Anna sem vehet fel tételt', () => assertFails(setDoc(doc(ki(ANNA), 'listak', 'heti', 'tetelek', 't9'), tetel(ANNA))));
 await t('lezárt listán a beállítás nem módosítható', () => assertFails(updateDoc(doc(ki(ANNA), 'listak', 'heti'), { nev: 'Új név' })));
+await t('lezárt listán a táblázat sem szerkeszthető', () => assertFails(updateDoc(doc(ki(BENCE), 'listak', 'heti', 'tablazatok', 'tb1'), { 'fo.3_0': 'x' })));
 await t('lezárt lista olvasható marad', () => assertSucceeds(getDocs(collection(ki(BENCE), 'listak', 'heti', 'tetelek'))));
 await t('Anna újranyithatja', () => assertSucceeds(updateDoc(doc(ki(ANNA), 'listak', 'heti'), { lezart: false })));
 
@@ -116,6 +136,7 @@ await t('admin sem olvashatja Anna előzményeit', () => assertFails(getDocs(col
 await t('Anna törli a tételeket és a listát', async () => {
   const d = ki(ANNA);
   await assertSucceeds(deleteDoc(doc(d, 'listak', 'heti', 'kepek', 't1')));
+  await assertSucceeds(deleteDoc(doc(d, 'listak', 'heti', 'tablazatok', 'tb1')));
   await assertSucceeds(deleteDoc(doc(d, 'listak', 'heti', 'tetelek', 't1')));
   await assertSucceeds(deleteDoc(doc(d, 'listak', 'heti')));
 });

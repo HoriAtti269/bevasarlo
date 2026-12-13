@@ -1,7 +1,7 @@
 // Családi bevásárló – fő program
 import {
   auth, db, belepes, kilepes, atiranyitasEredmeny, EMU, onAuthStateChanged, collection, doc, getDoc, getDocs, setDoc, updateDoc,
-  deleteDoc, onSnapshot, query, where, writeBatch, serverTimestamp, increment
+  deleteDoc, onSnapshot, query, where, writeBatch, serverTimestamp, increment, deleteField, FieldPath
 } from './fb.js';
 import {
   esc, kulcs, emailKulcs, szam, szamBe, mennyisegSzoveg, mennyisegOsszeg, osszevon, datum, forint,
@@ -9,7 +9,9 @@ import {
 } from './seged.js';
 import { tomorit } from './kepek.js';
 import { SUGO, FEJEZETEK } from './sugo.js';
-import { fajlBeolvas, sorokEllenoriz, sorErtelmez } from './import.js';
+import { fajlBeolvas, sorokEllenoriz, sorErtelmez, xlsxRacs } from './import.js';
+import { TablazatOldal } from './tablazat.js';
+import { TIPUS_NEV, HATAR, tablazatTetelek, felvettJelol, felvettFrissit, masolat, racsbolTablazat, xlsxKeszit } from './tablazat-adat.js';
 
 // ---------------------------------------------------------------------------
 // Állapot
@@ -20,7 +22,8 @@ const A = {
   admin: false,
   listak: [], kategoriak: [], feherlista: [], javaslatok: [],
   listaId: null, lista: null, tetelek: [],
-  oldal: 'lista',               // 'lista' | 'admin' | 'sugo'
+  tablazatok: [], tablazatId: null, tablazatOldal: null, // a lista beépített táblázatai, a megnyitott táblázat
+  oldal: 'lista',               // 'lista' | 'admin' | 'sugo' | 'tablazat'
   ful: 'megveendo',             // 'megveendo' | 'megvett' | 'osszes'
   szuro: { kat: '', aruhaz: '', alkalom: '' },
   rendezes: 'kategoria',        // 'kategoria' | 'nev' | 'aruhaz' | 'datum'
@@ -136,7 +139,7 @@ atiranyitasEredmeny().then(r => {
 
 onAuthStateChanged(auth, (user) => {
   mindLeiratkozik();
-  Object.assign(A, { user, engedely: undefined, admin: false, listak: [], kategoriak: [], feherlista: [], javaslatok: [], lista: null, tetelek: [] });
+  Object.assign(A, { user, engedely: undefined, admin: false, listak: [], kategoriak: [], feherlista: [], javaslatok: [], lista: null, tetelek: [], tablazatok: [] });
   if (!user) { rajzol(); return; }
   A.email = emailKulcs(user.email);
   A.nev = user.displayName || A.email;
@@ -186,7 +189,7 @@ function listaMegnyit(id) {
   listaLeiratkozik();
   A.megnyitottId = id;
   if (!A.lista || A.lista.id !== id) {
-    A.lista = A.listak.find(l => l.id === id) || null; A.tetelek = [];
+    A.lista = A.listak.find(l => l.id === id) || null; A.tetelek = []; A.tablazatok = [];
     A.szuro = { kat: '', aruhaz: '', alkalom: '' }; A.nyitott.clear();
     boltModKi(); A.ujraprobak = 0;
   }
@@ -211,6 +214,10 @@ function listaMegnyit(id) {
     if (!s.metadata.fromCache) A.ujraprobak = 0;
     rajzol();
   }, ujra));
+  A.listaLeiratkozok.push(onSnapshot(collection(db, 'listak', id, 'tablazatok'), (s) => {
+    A.tablazatok = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => ms(b.modositvaAt) - ms(a.modositvaAt));
+    rajzol();
+  }, ujra));
 }
 
 // ---------------------------------------------------------------------------
@@ -219,13 +226,14 @@ function listaMegnyit(id) {
 function utvonal() {
   if (!A.engedely) { rajzol(); return; }
   const h = location.hash.replace(/^#\/?/, '');
-  const [r, id] = h.split('/');
+  const [r, id, al, tid] = h.split('/');
   if (r === 'admin' && A.admin) {
     A.oldal = 'admin';
   } else if (r === 'sugo') {
     A.oldal = 'sugo';
   } else if (r === 'l' && id) {
-    A.oldal = 'lista';
+    A.oldal = al === 't' && tid ? 'tablazat' : 'lista';
+    A.tablazatId = A.oldal === 'tablazat' ? tid : null;
     if (A.listak.find(l => l.id === id)) listaMegnyit(id);
     else { A.listaId = id; if (A.lista && A.lista.id !== id) { listaLeiratkozik(); A.lista = null; A.tetelek = []; } } // még tölt
   } else {
@@ -258,6 +266,7 @@ function rajzolMost() {
   else if (A.engedely === undefined) appEl.innerHTML = `<div class="kozep"><div class="toltes">Jogosultság ellenőrzése…</div></div>`;
   else if (A.engedely === null) appEl.innerHTML = nincsJogOldal();
   else appEl.innerHTML = keret();
+  tablazatCsatol(); // a megnyitott táblázat a saját elemeit tartja meg, csak visszakerül a helyére
 
   if (aktId) {
     const el = document.getElementById(aktId);
@@ -298,7 +307,8 @@ function keret() {
   <div class="test">
     <aside class="oldalsav ${A.menuNyitva ? 'nyitva' : ''}">${oldalsav()}</aside>
     ${A.menuNyitva ? '<div class="takaro csak-mobil" data-akcio="menu"></div>' : ''}
-    <main class="tartalom">${A.oldal === 'admin' ? adminOldal() : A.oldal === 'sugo' ? sugoOldal() : (A.listaId ? listaOldal() : udvozlo())}</main>
+    <main class="tartalom${A.oldal === 'tablazat' ? ' szeles' : ''}">${A.oldal === 'admin' ? adminOldal() : A.oldal === 'sugo' ? sugoOldal()
+      : A.oldal === 'tablazat' && A.listaId ? '<div id="tablazat-hely"></div>' : (A.listaId ? listaOldal() : udvozlo())}</main>
   </div>`;
 }
 
@@ -409,6 +419,7 @@ function listaOldal() {
       <div class="halvany">${l.lezart ? '<span class="jelveny">Lezárva · csak olvasható</span> ' : ''}${esc(SZEREP_NEV[szerep] || '')}${tagSzam > 1 ? ` · ${tagSzam} tag` : ' · csak te látod'}</div>
     </div>
     <div class="fej-gombok">
+      <button class="gomb" data-akcio="tablazatok" title="Táblázatok">${ikon('tabla')} <span class="csak-asztal">Táblázatok</span>${A.tablazatok.length ? ` <span class="szamlalo">${A.tablazatok.length}</span>` : ''}</button>${sugoGomb('tablazatok')}
       ${irhat ? `<button class="gomb" data-akcio="import" title="Importálás fájlból">${ikon('feltolt')} <span class="csak-asztal">Importálás</span></button>${sugoGomb('import')}` : ''}
       <button class="gomb" data-akcio="bolt-mod">${ikon('kosar')} Bolt-mód</button>${sugoGomb('boltmod')}
       <button class="gomb" data-akcio="beallitasok">${ikon('beallit')} <span class="csak-asztal">Beállítások</span></button>
@@ -846,7 +857,8 @@ function pipal(ids, megveve) {
 }
 
 // ---- Importálás fájlból (Excel / Word / CSV) ----
-function importAblak() {
+// kesz: a beépített táblázatból jövő, már kész sorok ({ cim, info, sorok, utana }); ilyenkor nincs fájlválasztás
+function importAblak(kesz = null) {
   const l = A.lista;
   if (!l || !irhatok()) return;
   let sorok = [];             // ellenőrzött sorok + kivalasztva + kategoriaId / ujKat
@@ -855,10 +867,10 @@ function importAblak() {
   let felismeres = true;      // Word sorok: mennyiség felismerése a sor elején
   let kozosAlkalom = '';      // „Alkalom mindegyikhez”
   const d = ablak(`<form method="dialog" class="ablak-test import-ablak">
-    <h2>Importálás ${sugoGomb('import')}</h2>
+    ${kesz ? `<h2>${esc(kesz.cim)} ${sugoGomb('tablazat-felvetel')}</h2>` : `<h2>Importálás ${sugoGomb('import')}</h2>
     <p class="halvany kicsi-szoveg">Excel (.xlsx), Word (.docx) vagy CSV fájlból.
       Sablon: <a href="sablon/bevasarlo-sablon.xlsx" download>Excel</a> · <a href="sablon/bevasarlo-sablon.docx" download>Word</a> ${sugoGomb('import-sablon')}</p>
-    <label class="gomb">Fájl kiválasztása<input type="file" accept=".xlsx,.docx,.csv,.txt" data-import-fajl hidden></label>
+    <label class="gomb">Fájl kiválasztása<input type="file" accept=".xlsx,.docx,.csv,.txt" data-import-fajl hidden></label>`}
     <div data-import-elonezet></div>
     <div class="ablak-lab"><span class="ter"></span>
       <button value="megse" class="gomb" formnovalidate>Mégse</button>
@@ -904,7 +916,8 @@ function importAblak() {
         ].filter(Boolean).map(esc).join(' · ');
         return blokkFej + `<label class="import-sor ${s.hibak.length ? 'hibas' : ''}">
           <input type="checkbox" data-import-sor="${i}" ${s.kivalasztva ? 'checked' : ''} ${s.hibak.length ? 'disabled' : ''}>
-          <span><span class="nev">${esc(s.nev) || '<i>(nincs név)</i>'}</span> <span class="halvany kicsi-szoveg">${esc(s.sorszam)}. sor</span>
+          <span><span class="nev">${esc(s.nev) || '<i>(nincs név)</i>'}</span> <span class="halvany kicsi-szoveg">${esc(s.hely || s.sorszam + '. sor')}</span>
+          ${s.jelzes ? `<span class="jelveny import-jelzes ${s.elore === false ? '' : 'modosult'}">${esc(s.jelzes)}</span>` : ''}
           ${reszlet ? `<span class="reszlet">${reszlet}</span>` : ''}
           ${s.hibak.length ? `<span class="hiba-szoveg">${s.hibak.map(esc).join(' · ')}</span>` : ''}
           ${s.figyelmeztetes ? `<span class="figyelmeztetes-szoveg">${esc(s.figyelmeztetes)}</span>` : ''}</span></label>`;
@@ -913,7 +926,7 @@ function importAblak() {
     okGomb.textContent = kivalasztott ? `${kivalasztott} tétel felvétele` : 'Felvétel';
   };
 
-  d.querySelector('[data-import-fajl]').addEventListener('change', async (e) => {
+  if (!kesz) d.querySelector('[data-import-fajl]').addEventListener('change', async (e) => {
     const fajl = e.target.files && e.target.files[0];
     if (!fajl) return;
     elonezet.innerHTML = '<p class="halvany">Beolvasás…</p>';
@@ -942,7 +955,7 @@ function importAblak() {
             if (!ujKatok.has(ujKat)) ujKatok.set(ujKat, { nev: s.kategoria.replace(/\s+/g, ' '), valasztas: 'uj' });
           }
         }
-        return { ...s, kategoriaId, ujKat, kivalasztva: !s.hibak.length && !s.figyelmeztetes };
+        return { ...s, kategoriaId, ujKat, kivalasztva: !s.hibak.length && !s.figyelmeztetes && s.elore !== false };
       });
   }
   elonezet.addEventListener('change', (e) => {
@@ -962,8 +975,14 @@ function importAblak() {
     const valasztott = sorok.filter(s => s.kivalasztva && !s.hibak.length);
     if (!valasztott.length) { e.preventDefault(); return; }
     const alk = kozosAlkalom.trim().slice(0, 100);
-    importFelvesz(l, alk ? valasztott.map(s => (s.alkalom ? s : { ...s, alkalom: alk })) : valasztott, ujKatok);
+    importFelvesz(l, alk ? valasztott.map(s => (s.alkalom ? s : { ...s, alkalom: alk })) : valasztott, ujKatok)
+      .then(sikerult => { if (sikerult && kesz && kesz.utana) kesz.utana(valasztott); });
   });
+  if (kesz) {
+    info = { forma: kesz.info.forma, megjegyzesek: kesz.info.megjegyzesek, nyers: null };
+    sorokKeszit(kesz.sorok);
+    rajzolElonezet();
+  }
 }
 
 async function importFelvesz(l, sorok, ujKatok) {
@@ -998,10 +1017,191 @@ async function importFelvesz(l, sorok, ujKatok) {
     if (A.ful === 'megvett') A.ful = 'megveendo';
     uzenet(`${adatok.length} tétel felvéve.`);
     rajzol();
+    return true;
   } catch (err) {
     console.warn('Importálás: írási hiba', err && err.code);
     uzenet('Hiba: ' + hibaSzoveg(err));
+    return false;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Beépített táblázatok (lista-táblázat és sütis táblázat)
+// ---------------------------------------------------------------------------
+const tablazatRef = (lid, tid) => doc(db, 'listak', lid, 'tablazatok', tid);
+function tablazatAlap(nev, tipus, fo = {}, egyeb = {}) {
+  return { nev: nev.slice(0, 100), tipus, fo, egyeb, felvett: {}, letrehozta: A.email, letrehoztaNev: A.nev,
+    letrehozvaAt: serverTimestamp(), modositvaAt: serverTimestamp(), modositottaNev: A.nev };
+}
+function tulNagy(fo, egyeb) {
+  if (Object.keys(fo).length > HATAR.fo || Object.keys(egyeb).length > HATAR.egyeb) {
+    uzenet(`Túl nagy táblázat: legfeljebb ${HATAR.fo} kitöltött cella fér bele.`);
+    return true;
+  }
+  return false;
+}
+// Új táblázat létrehozása és megnyitása
+function tablazatLetrehoz(lid, adat) {
+  const ref = doc(collection(db, 'listak', lid, 'tablazatok'));
+  ir(setDoc(ref, adat), 'táblázat');
+  location.hash = `#/l/${lid}/t/${ref.id}`;
+}
+
+// A megnyitott táblázat oldala: a rajzoláskor visszakerül a helyére (nem épül újra, így a szerkesztés nem szakad meg)
+function tablazatCsatol() {
+  const hely = document.getElementById('tablazat-hely');
+  const kell = A.oldal === 'tablazat' && hely && A.lista && A.lista.id === A.listaId;
+  if (A.tablazatOldal && (!kell || A.tablazatOldal.lid !== A.listaId || A.tablazatOldal.tid !== A.tablazatId)) {
+    A.tablazatOldal.bezar(); A.tablazatOldal = null;
+  }
+  if (!kell) {
+    if (hely) hely.innerHTML = '<div class="ures-allapot"><p>Betöltés…</p></div>';
+    return;
+  }
+  if (!A.tablazatOldal) {
+    A.tablazatOldal = new TablazatOldal({
+      fb: { db, doc, onSnapshot, updateDoc, deleteField, serverTimestamp, FieldPath },
+      lid: A.listaId, tid: A.tablazatId, nev: A.nev,
+      sugoGomb, ikon, uzenet, hibaSzoveg,
+      felvetel: tablazatFelvetel, letoltes: tablazatLetoltes, masolat: tablazatMasolatAblak,
+      torles: tablazatTorles, atnevezes: tablazatAtnevezes
+    });
+  }
+  A.tablazatOldal.csatol(hely, { irhato: irhatok() });
+}
+
+function tablazatokAblak() {
+  const l = A.lista;
+  if (!l) return;
+  const irhat = irhatok();
+  const sorok = () => A.tablazatok.map(t => `<div class="tabla-sor">
+      <a href="#/l/${esc(l.id)}/t/${esc(t.id)}" data-bezar-ablak>${ikon('tabla')} <b>${esc(t.nev)}</b></a>
+      <span class="halvany kicsi-szoveg">${esc(TIPUS_NEV[t.tipus] || '')}${t.modositottaNev ? ' · utoljára: ' + esc(t.modositottaNev) : ''}${ms(t.modositvaAt) ? ' · ' + esc(datum(ms(t.modositvaAt))) : ''}</span>
+      <button type="button" class="gomb kicsi" data-tabla-masol="${esc(t.id)}">Másolat</button></div>`).join('')
+    || `<p class="halvany">Ehhez a listához még nincs táblázat.</p>`;
+  const d = ablak(`<form method="dialog" class="ablak-test">
+    <h2>Táblázatok ${sugoGomb('tablazatok')}</h2>
+    <div class="tabla-lista">${sorok()}</div>
+    ${irhat ? `<h3>Új táblázat</h3>
+    <label class="mezo"><span>Neve</span><input name="nev" maxlength="100" data-uj-tabla-nev></label>
+    <div class="radio-sor">
+      <label class="jelolo"><input type="radio" name="tipus" value="lista" checked> Lista-táblázat</label>
+      <label class="jelolo"><input type="radio" name="tipus" value="suti"> Sütis táblázat</label>
+      ${sugoGomb('tablazat-suti')}
+    </div>
+    <div class="sor-ter">
+      <button type="button" class="gomb fo" data-uj-tabla>Létrehozás</button>
+      <label class="gomb">Betöltés Excelből (.xlsx)<input type="file" accept=".xlsx" data-tabla-betolt hidden></label>
+      ${sugoGomb('tablazat-excel')}
+    </div>` : ''}
+    <div class="ablak-lab"><button value="megse" class="gomb" formnovalidate>Bezárás</button></div>
+  </form>`, { szeles: true });
+  d.addEventListener('click', (e) => {
+    if (e.target.closest('[data-bezar-ablak]')) { d.close(); return; }
+    const m = e.target.closest('[data-tabla-masol]');
+    if (m) { const t = A.tablazatok.find(x => x.id === m.dataset.tablaMasol); if (t) { d.close(); tablazatMasolatAblak(t); } return; }
+    if (e.target.closest('[data-uj-tabla]')) {
+      const nev = d.querySelector('[data-uj-tabla-nev]').value.trim();
+      if (!nev) { uzenet('Adj nevet a táblázatnak.'); d.querySelector('[data-uj-tabla-nev]').focus(); return; }
+      const tipus = d.querySelector('[name=tipus]:checked').value;
+      d.close();
+      tablazatLetrehoz(l.id, tablazatAlap(nev, tipus));
+    }
+  });
+  const fajl = d.querySelector('[data-tabla-betolt]');
+  if (fajl) fajl.addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    try {
+      if (!/\.xlsx$/i.test(f.name)) throw new Error('Csak .xlsx fájlt lehet betölteni. A régi .xls fájlt előbb mentsd el .xlsx formában.');
+      const { racs, lapMegj, lapNev } = await xlsxRacs(await f.arrayBuffer());
+      const t = racsbolTablazat(racs);
+      if (tulNagy(t.fo, t.egyeb)) return;
+      const alapNev = f.name.replace(/\.xlsx$/i, '').trim() || 'Táblázat';
+      const nev = lapMegj.length ? `${alapNev} – ${lapNev}` : alapNev;
+      d.close();
+      tablazatLetrehoz(l.id, tablazatAlap(nev, t.tipus, t.fo, t.egyeb));
+      const megj = [...lapMegj, ...t.megjegyzesek];
+      if (megj.length) setTimeout(() => tajekoztato(`Betöltve: ${TIPUS_NEV[t.tipus]}`, megj), 300);
+    } catch (err) {
+      console.warn('Táblázat betöltés', err);
+      uzenet('Hiba: ' + (err && err.message || 'A fájl nem olvasható.'));
+    }
+    e.target.value = '';
+  });
+}
+
+function tajekoztato(cim, sorok) {
+  ablak(`<form method="dialog" class="ablak-test"><h2>${esc(cim)}</h2>
+    ${sorok.map(m => `<p class="jelveny">${esc(m)}</p>`).join('')}
+    <div class="ablak-lab"><button value="ok" class="gomb fo">Rendben</button></div></form>`);
+}
+
+function tablazatFelvetel(t, friss) {
+  if (!irhatok()) return;
+  const e = tablazatTetelek(t);
+  const lid = A.listaId;
+  importAblak({
+    cim: 'Felvétel a listára',
+    info: { forma: `${e.forma} · ${t.nev}`, megjegyzesek: e.megjegyzesek },
+    sorok: felvettJelol(e.sorok, t.felvett || {}),
+    utana: (valasztott) => {
+      const most = (friss && friss()) || t;
+      ir(updateDoc(tablazatRef(lid, t.id), { felvett: felvettFrissit(most.felvett || {}, valasztott), modositvaAt: serverTimestamp(), modositottaNev: A.nev }), 'felvett');
+    }
+  });
+}
+
+function tablazatLetoltes(t) {
+  const adat = xlsxKeszit(t);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([adat], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = (t.nev || 'tablazat').replace(/[\\/:*?"<>|]/g, ' ').trim() + '.xlsx';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+function tablazatMasolatAblak(t) {
+  const celok = A.listak.filter(l => irhatok(l));
+  if (!celok.length) { uzenet('Nincs olyan nyitott lista, ahová másolni tudnál.'); return; }
+  const alap = celok.find(l => l.id === A.listaId) ? A.listaId : celok[0].id;
+  const d = ablak(`<form method="dialog" class="ablak-test">
+    <h2>Táblázat másolása ${sugoGomb('tablazat-masolat')}</h2>
+    <label class="mezo"><span>Az új táblázat neve</span><input name="nev" maxlength="100" required value="${esc((t.nev + ' – másolat').slice(0, 100))}"></label>
+    <label class="mezo"><span>Melyik listához</span><select name="lista">${celok.map(l => `<option value="${esc(l.id)}" ${l.id === alap ? 'selected' : ''}>${esc(l.nev)}</option>`).join('')}</select></label>
+    <label class="jelolo"><input type="checkbox" name="urit" checked> Mennyiségek nélkül (${t.tipus === 'suti' ? 'a sütemények, a hozzávalók, a mértékegységek és az Egyéb nevek maradnak' : 'a nevek és a többi oszlop marad'})</label>
+    <div class="ablak-lab"><button value="megse" class="gomb" formnovalidate>Mégse</button><button value="ok" class="gomb fo">Másolat készítése</button></div>
+  </form>`);
+  d.querySelector('form').addEventListener('submit', (e) => {
+    if (!e.submitter || e.submitter.value !== 'ok') return;
+    const nev = d.querySelector('[name=nev]').value.trim();
+    if (!nev) { e.preventDefault(); return; }
+    const m = masolat(t, d.querySelector('[name=urit]').checked);
+    tablazatLetrehoz(d.querySelector('[name=lista]').value, tablazatAlap(nev, t.tipus, m.fo, m.egyeb));
+    uzenet('Másolat elkészült.');
+  });
+}
+
+function tablazatTorles(t) {
+  if (!confirm(`Törlöd a(z) „${t.nev}” táblázatot? Ez nem vonható vissza. A listára már felvett tételek megmaradnak.`)) return;
+  const lid = A.listaId;
+  location.hash = '#/l/' + lid;
+  ir(deleteDoc(tablazatRef(lid, t.id)), 'táblázat törlés');
+}
+
+function tablazatAtnevezes(t) {
+  const lid = A.listaId;
+  const d = ablak(`<form method="dialog" class="ablak-test">
+    <h2>Táblázat átnevezése</h2>
+    <label class="mezo"><span>Név</span><input name="nev" maxlength="100" required value="${esc(t.nev)}" autofocus></label>
+    <div class="ablak-lab"><button value="megse" class="gomb" formnovalidate>Mégse</button><button value="ok" class="gomb fo">Mentés</button></div>
+  </form>`);
+  d.querySelector('form').addEventListener('submit', (e) => {
+    if (!e.submitter || e.submitter.value !== 'ok') return;
+    const nev = d.querySelector('[name=nev]').value.trim();
+    if (!nev) { e.preventDefault(); return; }
+    ir(updateDoc(tablazatRef(lid, t.id), { nev, modositvaAt: serverTimestamp(), modositottaNev: A.nev }), 'átnevezés');
+  });
 }
 
 // ---- Kép megtekintése ----
@@ -1194,6 +1394,7 @@ appEl.addEventListener('click', (e) => {
     case 'szuro-torles': A.szuro = { kat: '', aruhaz: '', alkalom: '' }; rajzol(); break;
     case 'bolt-mod': boltModBe(); break;
     case 'import': importAblak(); break;
+    case 'tablazatok': tablazatokAblak(); break;
     case 'bolt-ki': boltModKi(); rajzol(); break;
     case 'beallitasok': beallitasAblak(); break;
     case 'szerkeszt': tetelAblak(el.dataset.id); break;
@@ -1269,6 +1470,7 @@ function ikon(n) {
     plusz: '<path d="M12 5v14M5 12h14"/>',
     beallit: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
     feltolt: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>',
+    tabla: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/>',
     kosar: '<path d="M3 4h2l2.5 11h11L21 7H7"/><circle cx="9" cy="19" r="1.5"/><circle cx="18" cy="19" r="1.5"/>',
     emberek: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.5 0 4 2 4 5"/>',
     ki: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',

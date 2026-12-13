@@ -87,7 +87,8 @@ export function sorokEllenoriz(sorok) {
 }
 
 // ---- Excel ----
-async function xlsxBeolvas(buf) {
+// Az aktív munkalap rácsa (a beépített táblázat Excelből betöltése is ezt használja)
+export async function xlsxRacs(buf) {
   const zip = await zipMegnyit(buf);
   const xml = async (ut) => zip.has(ut) ? new DOMParser().parseFromString(await zip.szoveg(ut), 'application/xml') : null;
   const kozos = [];
@@ -113,6 +114,10 @@ async function xlsxBeolvas(buf) {
   if (!doc) throw new Error('Az Excel fájl munkalapja nem olvasható.');
   const racs = lapRacs(doc, kozos);
   const lapMegj = lapok.length > 1 ? [`A „${lap.nev}” munkalapot olvastam be (ez volt kiválasztva mentéskor).`] : [];
+  return { racs, lapMegj, lapNev: lap.nev };
+}
+async function xlsxBeolvas(buf) {
+  const { racs, lapMegj } = await xlsxRacs(buf);
   // 1. sima lista „Név” fejléccel  2. sütemény-táblázat „Összesen” sorral  3. végső eset: első oszlop = nevek
   const sima = tablazatbolSorok(racs, 'Excel');
   if (!sima.megjegyzesek.some(m => m.startsWith('Nem találtam'))) { sima.megjegyzesek.unshift(...lapMegj); return sima; }
@@ -127,8 +132,11 @@ async function xlsxBeolvas(buf) {
 // végül az összesítő sor feliratából („Összesen dkg:”). Az Összesen sort olvassuk, de ellenőrizzük a sütemények összegével.
 const EGYSEG_SOR = ['mértékegység', 'mertekegyseg', 'egység', 'egyseg', 'me', 'm.e.'];
 const szamE = (x) => String(x ?? '').trim() !== '' && szamBe(x) !== null;
-export function sutiTablazat(racs) {
-  const elso = (sor) => kulcs((sor || [])[0]);
+// A sütemény-táblázat részeinek helye (sorindexek); null, ha a rács nem ilyen táblázat.
+// A beépített táblázat Excelből betöltése is ezt használja.
+const elsoCella = (sor) => kulcs((sor || [])[0]);
+export function sutiSzerkezet(racs) {
+  const elso = elsoCella;
   const osszIndex = racs.findIndex(sor => elso(sor).startsWith('összesen'));
   if (osszIndex < 1) return null;
   // felfelé: sütemény-sorok (csak szám vagy üres), a mértékegység sor, majd a fejléc
@@ -139,6 +147,14 @@ export function sutiTablazat(racs) {
     if (sor.slice(1).some(c => String(c ?? '').trim() !== '' && !szamE(c))) { fejIndex = i; break; }
   }
   if (fejIndex < 0) return null;
+  const egyebIndex = racs.findIndex((sor, i) => i > osszIndex && ['egyéb', 'egyeb', 'egyéb:'].includes(elso(sor)));
+  return { osszIndex, egysegIndex, fejIndex, egyebIndex };
+}
+export function sutiTablazat(racs) {
+  const elso = elsoCella;
+  const szerk = sutiSzerkezet(racs);
+  if (!szerk) return null;
+  const { osszIndex, egysegIndex, fejIndex, egyebIndex } = szerk;
   const fej = racs[fejIndex];
   const osszSor = racs[osszIndex];
   const osszFelirat = String(osszSor[0] ?? '').trim().replace(/^összesen\s*/i, '').replace(/[:.]+$/, '').trim();
@@ -175,7 +191,6 @@ export function sutiTablazat(racs) {
   if (osszegbol.length) megjegyzesek.push('Az Összesen sorban nincs kiszámolt érték, ezért a sütemények összegét vettem ennél: ' + osszegbol.join(', ') + '. (Excelben megnyitva és újra mentve ez eltűnik.)');
   if (feliratbol.length) megjegyzesek.push(`⚠️ Nincs mértékegység sor, ezért az „Összesen ${osszFelirat}” feliratból mindenhez „${osszFelirat}” került: ${feliratbol.join(', ')}. Ellenőrizd, vagy írj a fejléc alá egy „mértékegység” sort!`);
   // „Egyéb” lista az összesítő alatt; a közte lévő sorokat (pl. „Másfélszeres adag”) nem olvassuk, de szólunk
-  const egyebIndex = racs.findIndex((sor, i) => i > osszIndex && ['egyéb', 'egyeb', 'egyéb:'].includes(elso(sor)));
   const kihagyott = [];
   for (let i = osszIndex + 1; i < (egyebIndex < 0 ? racs.length : egyebIndex); i++) {
     const sor = racs[i] || [];
